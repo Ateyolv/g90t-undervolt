@@ -1,0 +1,88 @@
+# 原包静态分析与重建说明
+
+## 输入与分析边界
+
+本项目由「天玑降压 v3.2」模块修改、重建而来，原模块作者为自由电子，本版署名为「自由电子（原模块）；随风二改」。输入为用户上传的「天玑降压.zip」。原附件只读，未修改。根据用户说明，G90T 的各 OPP 参数已经验证，本次仅改模块接口和配置组织，不开展电压探测、压测或实机安装。
+
+- 原 ZIP SHA-256：`61802bd739e0c4f458576ffb18722d24ca71daa20d639d6512d5307911244d72`
+- ZIP 共 11 项，其中 4 个目录项；解压后文件合计 149068 字节。
+- `drop` 长 144416 字节，开头为 `dex\n035\0`，是 Dalvik DEX 035，不是 ELF。
+- `drop` SHA-256：`0523af31bea1714305ed5b70fa2165a4741fa878c417425fd267b9853bc9cd38`
+
+## 原版运行链
+
+原 `service.sh` 只确定模块目录，然后执行：
+
+```sh
+dalvikvm -cp $MODDIR/drop Main $MODDIR
+```
+
+原 `drop.conf` 使用 `B`、`M`、`L`、`GPU` 四个整组键。原说明要求 0 至 −50，配置位于共享存储。此次未保留原整簇配置的数值范围，也未把整组数值自动扩散到所有 OPP。
+
+DEX 的关键字符串使用 short 数组常量加 XOR 混淆。提取静态初始化方法中的数组写入后，复核得出以下内容；普通 `strings` 或直接搜索原始字节不能找到这些明文。
+
+| 内容 | 数组起始索引 | XOR key |
+| --- | ---: | ---: |
+| `/proc/eem/EEM_DET_B/eem_offset` | 14 | `0x380` |
+| `/proc/eem/EEM_DET_L/eem_offset` | 77 | `0x97a` |
+| `/proc/eemg/EEMG_DET_GPU/eemg_offset` | 108 | `0x861` |
+| module.prop 的 MD5 | 247 | `0x35a` |
+| service.sh 的 MD5 | 290 | `0x483` |
+| drop.conf 的 MD5 | 332 | `0x296` |
+
+三个 MD5 分别为：
+
+```text
+4e6f4d658fa7e31aa6c5af2d995b27ae  module.prop
+357b1216b76f9d27bd25102647bff336  service.sh
+214a51e07ac97cc04902a9641b870612  drop.conf
+```
+
+它们与原包对应文件实算 MD5 相同。这说明原核心含有绑定文件内容的校验字符串；本次没有完整还原所有校验分支的触发条件，不据此声称某一种修改必然触发哪个校验结果。
+
+DEX 字节偏移 32808 处的小端 32 位值为 60000，结合原模块说明和既有静态分析，对应固定一分钟等待。因此，只给新脚本再加一次延时会造成叠加；此次直接替换运行核心，原 DEX 不再随包发布或执行。
+
+## 原安装链问题
+
+原包带有 `install.sh`。原 update-binary 因此进入旧回调分支，随后调用 `print_modname`、`on_install`、`set_permissions`；所附 install.sh 却没有定义这些回调，只含顶层 unzip 命令。新版改为安装环境原生的 `install_module` 入口及 customize.sh，不再继续使用旧回调混合结构。
+
+安装器只检查所需能力是否存在，不增加机型、BOOTMODE 或 Magisk 数字版本白名单。常规文件缺失、复制失败和权限设置失败仍明确报错。当前版本使用用户确定的新 ID `G90T_OPP_Undervolt`，仅升级同一新 ID 时保留该模块目录中的三份配置；不自动接管旧 ID 的模块或配置。
+
+## G90T 接口依据
+
+公开参考为小米官方内核仓库 MiCode/Xiaomi_Kernel_OpenSource 的 begonia-p-oss 分支，MT6785 EEM v2 驱动：[mtk_eem.c](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/begonia-p-oss/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem.c)。本次已读取源代码，相关函数为 `eem_setmargin_proc_show`、`eem_setmargin_proc_write`、`eem_offset_proc_write` 和 `create_procfs`。
+
+- create_procfs 在 `/proc/eem` 下为 detector 创建 `eem_offset` 和 `eem_setmargin`。
+- setmargin 读回包含 `[Opp编号] aging margin:整数`，实际数量按 detector 的频率表遍历。
+- `setopp 编号 整数` 给对应 `volt_aging` 表项赋值，然后请求驱动更新电压；不是给当前表项累加。
+- `eem_offset` 则是独立的整组 offset，需与逐项 margin 分开处理。
+
+本模块使用的节点：
+
+```text
+/proc/eem/EEM_DET_B/eem_setmargin
+/proc/eem/EEM_DET_L/eem_setmargin
+/proc/eem/EEM_DET_GPU/eem_setmargin
+```
+
+同一 detector 的 `eem_offset` 仅用于读快照、先归零和失败恢复。模块将配置整数原样作为目标 margin step 提交，不换算毫伏，不替用户推断已验证参数的正负方向。驱动自身的整数表示、钳位及返回结果仍由实际内核决定。公开源代码不等于已读取用户当前内核，也不代表对所有自定义内核作出兼容承诺。
+
+## 重建后的行为
+
+当前显示名称为「G90T降压」、版本 v0.1.0-g90t、versionCode 40000，作者署名为「自由电子（原模块）；随风二改」。配置目录为 `/data/adb/modules/G90T_OPP_Undervolt/`，单实例锁为 `/dev/.G90T_OPP_Undervolt-opp.lock`。本次按三张截图调整文案，未采用截图中的 OPP 参数；原逐 OPP 控制流程保持不变。切换新 ID 前需先停用旧模块，避免同时调压。
+
+1. `service.sh` 加载可读函数库，配置解析不使用 eval 或 source。
+2. 从服务入口开始计时，只等一次 module.conf 指定的 20–240 秒，默认 60。不额外等待启动完成属性。
+3. cpu.conf 与 gpu.conf 位于模块目录。模板各角色列 0–15；实际档数动态读取，允许部分配置或空配置，不增加幅度或固定档数限制。
+4. 每组先完整快照，再将配置涉及角色的全局 offset 归零，逐项提交绝对目标并回读。
+5. CPU 大小核同组，GPU 另一组。组内失败尝试恢复原 margin 与 offset。CPU 恢复成功后 GPU 可独立继续；恢复不完整停止后续调整。
+6. 日志仍追加到 `/storage/emulated/0/降压日志.log`。暂时不可写时内存缓冲并重试；日志失败报告错误，但不新增调压前置门槛。
+7. 保留单实例锁和管理器 disable/remove 标记处理，不设置循环抢写守护。
+
+默认模板的 0 是明确目标值，会归零所列 OPP 的用户 margin 及适用的全局 offset；未列出的 OPP margin 保持。它不是“保留当前非零值”的占位符。
+
+## 验收与交付范围
+
+验收包含真实 shell 执行的模拟 EEM 接口集成测试、临时安装目录测试，以及 ZIP 成员、权限、CRC、SHA-256 和可重复构建检查。所有 EEM 硬件访问边界由临时 FIFO 驱动模型替代；安装器的绝对路径仅在临时测试副本中重定向。测试不会写入当前手机 `/proc/eem` 或 `/data/adb/modules`。
+
+实际命令和结果记录在源码包的 verification.txt；最终包及成员 SHA-256 列于随附清单。原混淆 DEX、原 install.sh、其他工程文件、缓存和临时测试节点不进入交付包。

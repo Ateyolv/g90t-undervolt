@@ -1,0 +1,18 @@
+#!/sbin/sh
+# Standard Magisk module installer bootstrap; test capability, not a version whitelist.
+umask 022
+OUTFD=$2
+ZIPFILE=$3
+export OUTFD ZIPFILE
+ui_print() { printf '%s\n' "$1"; }
+require_magisk() {
+  ui_print '*******************************'
+  ui_print '! 当前安装环境未提供 Magisk install_module 接口'
+  ui_print '*******************************'
+  exit 1
+}
+[ -f /data/adb/magisk/util_functions.sh ] || require_magisk
+. /data/adb/magisk/util_functions.sh
+command -v install_module >/dev/null 2>&1 || require_magisk
+install_module
+exit "$?"

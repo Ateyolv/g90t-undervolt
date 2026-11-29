@@ -1,0 +1,189 @@
+"""Temporary FIFO-backed node model. Real device paths are protocol keys only."""
+from __future__ import annotations
+import copy
+import os
+from pathlib import Path
+import re
+import select
+import subprocess
+import tempfile
+import threading
+
+ROLES = ('B', 'L', 'GPU')
+LOG_PATH = '/storage/emulated/0/降压日志.log'
+LOCK_PATH = '/dev/.G90T_OPP_Undervolt-opp.lock'
+END = '__UV_MOCK_RESPONSE_END_73df__'
+OVERRIDES = r'''
+uv_mock_rpc() {
+  printf '%s\037%s\037%s\036' "$1" "${2-}" "${3-}" > "$UV_MOCK_REQUEST" || return 1
+  {
+    IFS= read -r UV_MOCK_STATUS || return 1
+    while IFS= read -r UV_MOCK_LINE; do
+      [ "$UV_MOCK_LINE" = __UV_MOCK_RESPONSE_END_73df__ ] && break
+      printf '%s\n' "$UV_MOCK_LINE"
+    done
+  } < "$UV_MOCK_RESPONSE"
+  [ "$UV_MOCK_STATUS" = 0 ]
+}
+uv_read_node() { uv_mock_rpc read "$1"; }
+uv_write_node() { uv_mock_rpc write "$1" "$2"; }
+uv_node_readable() { uv_mock_rpc readable "$1"; }
+uv_system_ready() { uv_mock_rpc ready; }
+uv_now_seconds() { uv_mock_rpc now; }
+uv_pause() { uv_mock_rpc pause; }
+uv_log_sink() { uv_mock_rpc log "$UV_LOG_PATH" "$1"; }
+uv_acquire_lock() { if uv_mock_rpc acquire "$UV_LOCK"; then UV_LOCK_OWNED=1; return 0; fi; return 1; }
+uv_release_lock() {
+  [ "${UV_LOCK_OWNED:-0}" = 1 ] || return 0
+  if uv_mock_rpc release "$UV_LOCK"; then UV_LOCK_OWNED=0; return 0; fi
+  return 1
+}
+'''
+
+def node(role, kind):
+    assert role in ROLES and kind in ('offset', 'margin')
+    return '/proc/eem/EEM_DET_' + role + ('/eem_offset' if kind == 'offset' else '/eem_setmargin')
+
+def profile(roles, values=None):
+    if values is None: values = {role: [0] * 16 for role in roles}
+    return ''.join(f'{r}_OPP_{i}={v}\n' for r in roles for i, v in enumerate(values[r]))
+
+def declaration_only(path):
+    inside = False
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        if inside:
+            if line == '}': inside = False
+            continue
+        if not line.strip() or line.lstrip().startswith('#'): continue
+        if not re.match(r'^uv_[A-Za-z0-9_]+\(\) \{', line):
+            raise AssertionError(f'Unexpected top-level statement at {number}')
+        if line.rstrip().endswith('{'): inside = True
+        elif not line.rstrip().endswith('}'): raise AssertionError('Unsupported function layout')
+    assert not inside
+
+class Mock:
+    def __init__(self, library, *, count=16, offsets=None, margins=None, faults=(), log_fail=False,
+                 log_fail_count=0, lock_busy=False, disable_at=None, module_name='module'):
+        self.library = Path(library).resolve()
+        declaration_only(self.library)
+        self.temp = tempfile.TemporaryDirectory(prefix='g90t-opp-test-')
+        self.root = Path(self.temp.name)
+        self.module = self.root / module_name
+        self.module.mkdir()
+        self.log_path = self.root / 'log.txt'
+        self.log_path.write_text('')
+        self.state = {r: {'offset': (offsets or {}).get(r, 0),
+                          'margins': list((margins or {}).get(r, [0] * count))} for r in ROLES}
+        self.initial = copy.deepcopy(self.state)
+        self.events = []; self.errors = []; self.unsafe = []; self.clock = 0
+        self.log_fail = log_fail; self.log_fail_count = log_fail_count
+        self.lock_busy = lock_busy; self.locked = False; self.disable_at = disable_at
+        self.missing = set(); self.corrupt_next = set()
+        self.faults = [dict(f, remaining=f.get('count', 1)) for f in faults]
+        self.paths = {node(r, k): (r, k) for r in ROLES for k in ('offset', 'margin')}
+        self.write_profiles()
+        self.request = self.root / 'request'; self.response = self.root / 'response'
+        for p in (self.request, self.response): os.mkfifo(p, 0o600)
+        self.req = os.open(self.request, os.O_RDWR | os.O_NONBLOCK)
+        self.res = os.open(self.response, os.O_RDWR | os.O_NONBLOCK)
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.stop.set(); self.thread.join(2)
+        os.close(self.req); os.close(self.res)
+        self.temp.cleanup()
+
+    def write_profiles(self, values=None, delay='START_DELAY=20\n'):
+        (self.module / 'cpu.conf').write_text(profile(('B', 'L'), values))
+        (self.module / 'gpu.conf').write_text(profile(('GPU',), values))
+        (self.module / 'module.conf').write_text(delay)
+
+    @property
+    def writes(self): return [e for e in self.events if e['op'] == 'write']
+    @property
+    def log(self): return self.log_path.read_text()
+
+    def run(self, source_only=False):
+        declaration_only(self.library)
+        env = os.environ.copy()
+        env.update(UV_LIBRARY=str(self.library), UV_MODULE=str(self.module),
+                   UV_MOCK_REQUEST=str(self.request), UV_MOCK_RESPONSE=str(self.response))
+        tail = 'printf SOURCE_ONLY_OK' if source_only else 'uv_main "$UV_MODULE"'
+        result = subprocess.run(['sh', '-c', '. "$UV_LIBRARY" || exit 90\n' + OVERRIDES + '\n' + tail],
+                                env=env, cwd=self.root, capture_output=True, text=True, timeout=30)
+        if self.errors: raise AssertionError(self.errors)
+        if self.unsafe: raise AssertionError(self.unsafe)
+        return result
+
+    def dispatch(self, op, path, value):
+        e = {'op': op, 'path': path, 'value': value, 'time': self.clock, 'seq': len(self.events)}
+        self.events.append(e)
+        if op in ('read', 'write', 'readable'):
+            if path not in self.paths: self.unsafe.append(path); return 1, ''
+            role, kind = self.paths[path]; e.update(role=role, kind=kind)
+            if path in self.missing: return 1, ''
+            if op == 'write' and kind == 'margin':
+                parts = value.split()
+                if len(parts) != 3 or parts[0] != 'setopp': return 1, ''
+                index = int(parts[1]); e['index'] = index
+                if not 0 <= index < len(self.state[role]['margins']): return 1, ''
+            mode = None
+            for f in self.faults:
+                if f['remaining'] and all(e.get(k) == f[k] for k in ('op', 'role', 'kind', 'index', 'value') if k in f):
+                    f['remaining'] -= 1; mode = f['mode']; e['fault'] = mode; break
+            if mode == 'fail': return 1, ''
+            if op == 'readable': return 0, ''
+            if op == 'read':
+                if mode == 'corrupt' or (role, kind) in self.corrupt_next:
+                    self.corrupt_next.discard((role, kind)); return 0, 'BROKEN_READBACK\n'
+                if kind == 'offset': return 0, str(self.state[role]['offset']) + '\n'
+                return 0, f'[{role}] volt clamp:0\n' + ''.join(
+                    f'[Opp{i}] aging margin:{v}\n' for i, v in enumerate(self.state[role]['margins']))
+            if mode == 'silent': return 0, ''
+            if kind == 'offset': self.state[role]['offset'] = int(value)
+            else: self.state[role]['margins'][index] = int(parts[2])
+            if mode == 'corrupt': self.corrupt_next.add((role, kind))
+            e['applied'] = True
+            return 0, ''
+        if op == 'now': return 0, str(self.clock) + '\n'
+        if op == 'pause':
+            self.clock += 1
+            if self.disable_at is not None and self.clock >= self.disable_at: (self.module / 'disable').touch()
+            return 0, ''
+        if op == 'ready': return 1, ''
+        if op == 'log':
+            if path != LOG_PATH: self.unsafe.append(path); return 1, ''
+            if self.log_fail or self.log_fail_count:
+                if self.log_fail_count: self.log_fail_count -= 1
+                return 1, ''
+            with self.log_path.open('a') as output: output.write(value + '\n')
+            return 0, ''
+        if op in ('acquire', 'release'):
+            if path != LOCK_PATH: self.unsafe.append(path); return 1, ''
+            if op == 'acquire':
+                if self.lock_busy or self.locked: return 1, ''
+                self.locked = True
+            else: self.locked = False
+            return 0, ''
+        self.unsafe.append(op); return 1, ''
+
+    def serve(self):
+        pending = b''
+        while not self.stop.is_set():
+            ready, _, _ = select.select([self.req], [], [], 0.1)
+            if not ready: continue
+            try: pending += os.read(self.req, 65536)
+            except BlockingIOError: continue
+            while b'\x1e' in pending:
+                frame, pending = pending.split(b'\x1e', 1)
+                try:
+                    status, text = self.dispatch(*frame.decode().split('\x1f', 2))
+                    self.events[-1]['status'] = status
+                except Exception as exc:
+                    self.errors.append(repr(exc)); status, text = 1, ''
+                payload = (str(status) + '\n' + text.rstrip('\n') + ('\n' if text else '') + END + '\n').encode()
+                while payload and not self.stop.is_set():
+                    try: payload = payload[os.write(self.res, payload):]
+                    except BlockingIOError: select.select([], [self.res], [], 0.1)

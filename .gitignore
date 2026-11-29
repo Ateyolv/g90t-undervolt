@@ -1,0 +1,9 @@
+# Generated archives and local Python caches
+/dist/
+__pycache__/
+*.py[cod]
+
+# Editor and operating-system metadata
+.DS_Store
+*.swp
+*.swo

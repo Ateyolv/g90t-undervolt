@@ -1,0 +1,162 @@
+G90T降压 v0.1.0-g90t：真实软件验收记录
+UTC: 2026-11-29T04:54:12.896438+00:00
+Python: 3.12.15
+Platform: Linux-4.14.356-openela-rc1-PooWeR-aarch64-with-glibc2.39
+Scope: temporary simulated EEM nodes and installer helpers only.
+No module installation, reboot, hardware voltage writes, or stability testing.
+
+PASS Python syntax: 5 source files
+PASS Screenshot metadata/comments, new ID paths, and 48 unchanged zero defaults
+$ sh -n /root/workspace/g90t-undervolt/module/service.sh
+
+EXIT 0; elapsed 0.012s
+$ sh -n /root/workspace/g90t-undervolt/module/lib/uv.sh
+
+EXIT 0; elapsed 0.010s
+$ sh -n /root/workspace/g90t-undervolt/module/customize.sh
+
+EXIT 0; elapsed 0.006s
+$ sh -n /root/workspace/g90t-undervolt/module/META-INF/com/google/android/update-binary
+
+EXIT 0; elapsed 0.007s
+PASS Shell syntax: 4 production scripts
+$ /usr/local/bin/python3 tests/acceptance.py
+PASS all48_independent_absolute_targets_and_global0
+PASS bom_crlf_spaces_comments_no_final_newline
+PASS busy_lock_never_writes
+PASS cpu_invalid_duplicate_isolated
+PASS cpu_invalid_fraction_isolated
+PASS cpu_invalid_injection_isolated
+PASS cpu_invalid_missing_isolated
+PASS cpu_invalid_symlink_isolated
+PASS cpu_invalid_unknown_isolated
+PASS cpu_margin_corrupt_restored
+PASS cpu_margin_fail_restored
+PASS cpu_margin_missing_no_partial_write
+PASS cpu_margin_silent_restored
+PASS cpu_offset_corrupt_restored
+PASS cpu_offset_fail_restored
+PASS cpu_offset_missing_no_partial_write
+PASS cpu_offset_silent_restored
+PASS delay_20
+PASS delay_240
+PASS delay_60
+PASS delay_fallback_above
+PASS delay_fallback_below
+PASS delay_fallback_duplicate
+PASS delay_fallback_empty
+PASS delay_fallback_fraction
+PASS delay_fallback_huge
+PASS delay_fallback_injection
+PASS delay_fallback_missing
+PASS delay_fallback_negative
+PASS delay_fallback_text
+PASS delay_fallback_unknown
+PASS disable_during_delay
+PASS dynamic_20_opps_partial_unrestricted_integers
+PASS dynamic_8_opps_partial_unrestricted_integers
+PASS empty_cpu_config_is_no_op
+PASS gpu_invalid_duplicate_isolated
+PASS gpu_invalid_fraction_isolated
+PASS gpu_invalid_injection_isolated
+PASS gpu_invalid_missing_isolated
+PASS gpu_invalid_symlink_isolated
+PASS gpu_invalid_unknown_isolated
+PASS gpu_margin_corrupt_restored
+PASS gpu_margin_fail_restored
+PASS gpu_margin_missing_no_partial_write
+PASS gpu_margin_silent_restored
+PASS gpu_offset_corrupt_restored
+PASS gpu_offset_fail_restored
+PASS gpu_offset_missing_no_partial_write
+PASS gpu_offset_silent_restored
+PASS incomplete_cpu_recovery_stops_gpu
+PASS log_failure_reports_but_does_not_gate_writes
+PASS no_boot_property_or_extra60_gate
+PASS repeat_is_idempotent_and_logs_append
+PASS shipped_defaults_zero_delay60
+PASS source_is_inert_and_shell_syntax_valid
+PASS transient_log_failure_buffers_and_flushes
+----------------------------------------------------------------------
+Ran 56 tests in 46.655s
+
+OK
+TOTAL 56: PASS 56, FAIL 0
+EXIT 0; elapsed 47.012s
+$ /usr/local/bin/python3 tests/installer_tests.py
+test_capability_without_version_0 (__main__.Bootstrap.test_capability_without_version_0) ... ok
+test_capability_without_version_99999999 (__main__.Bootstrap.test_capability_without_version_99999999) ... ok
+test_capability_without_version_empty (__main__.Bootstrap.test_capability_without_version_empty) ... ok
+test_capability_without_version_not_a_number (__main__.Bootstrap.test_capability_without_version_not_a_number) ... ok
+test_environment_arguments_exported (__main__.Bootstrap.test_environment_arguments_exported) ... ok
+test_install_status_0 (__main__.Bootstrap.test_install_status_0) ... ok
+test_install_status_1 (__main__.Bootstrap.test_install_status_1) ... ok
+test_install_status_126 (__main__.Bootstrap.test_install_status_126) ... ok
+test_install_status_37 (__main__.Bootstrap.test_install_status_37) ... ok
+test_missing_install_module_rejected (__main__.Bootstrap.test_missing_install_module_rejected) ... ok
+test_missing_util_rejected (__main__.Bootstrap.test_missing_util_rejected) ... ok
+test_active_stage_same_directory_does_not_copy_to_itself (__main__.Installation.test_active_stage_same_directory_does_not_copy_to_itself) ... ok
+test_copy_failure_aborts_without_permission_work (__main__.Installation.test_copy_failure_aborts_without_permission_work) ... ok
+test_directory_old_cpu_conf (__main__.Installation.test_directory_old_cpu_conf) ... ok
+test_directory_old_gpu_conf (__main__.Installation.test_directory_old_gpu_conf) ... ok
+test_directory_old_module_conf (__main__.Installation.test_directory_old_module_conf) ... ok
+test_first_install_defaults_permissions_and_skip_mount (__main__.Installation.test_first_install_defaults_permissions_and_skip_mount) ... ok
+test_missing_old_configs_retain_defaults (__main__.Installation.test_missing_old_configs_retain_defaults) ... ok
+test_missing_package_cpu_conf (__main__.Installation.test_missing_package_cpu_conf) ... ok
+test_missing_package_gpu_conf (__main__.Installation.test_missing_package_gpu_conf) ... ok
+test_missing_package_lib_uv_sh (__main__.Installation.test_missing_package_lib_uv_sh) ... ok
+test_missing_package_module_conf (__main__.Installation.test_missing_package_module_conf) ... ok
+test_missing_package_module_prop (__main__.Installation.test_missing_package_module_prop) ... ok
+test_missing_package_service_sh (__main__.Installation.test_missing_package_service_sh) ... ok
+test_no_version_bootmode_or_module_name_gate (__main__.Installation.test_no_version_bootmode_or_module_name_gate) ... ok
+test_nondirectory_active_path_rejected (__main__.Installation.test_nondirectory_active_path_rejected) ... ok
+test_permission_failure_cpu_conf (__main__.Installation.test_permission_failure_cpu_conf) ... ok
+test_permission_failure_gpu_conf (__main__.Installation.test_permission_failure_gpu_conf) ... ok
+test_permission_failure_lib_uv_sh (__main__.Installation.test_permission_failure_lib_uv_sh) ... ok
+test_permission_failure_module_conf (__main__.Installation.test_permission_failure_module_conf) ... ok
+test_permission_failure_recursive (__main__.Installation.test_permission_failure_recursive) ... ok
+test_permission_failure_service_sh (__main__.Installation.test_permission_failure_service_sh) ... ok
+test_symlink_active_directory_rejected (__main__.Installation.test_symlink_active_directory_rejected) ... ok
+test_symlink_old_cpu_conf (__main__.Installation.test_symlink_old_cpu_conf) ... ok
+test_symlink_old_gpu_conf (__main__.Installation.test_symlink_old_gpu_conf) ... ok
+test_symlink_old_module_conf (__main__.Installation.test_symlink_old_module_conf) ... ok
+test_symlink_package_cpu_conf (__main__.Installation.test_symlink_package_cpu_conf) ... ok
+test_symlink_package_gpu_conf (__main__.Installation.test_symlink_package_gpu_conf) ... ok
+test_symlink_package_lib_uv_sh (__main__.Installation.test_symlink_package_lib_uv_sh) ... ok
+test_symlink_package_module_conf (__main__.Installation.test_symlink_package_module_conf) ... ok
+test_symlink_package_module_prop (__main__.Installation.test_symlink_package_module_prop) ... ok
+test_symlink_package_service_sh (__main__.Installation.test_symlink_package_service_sh) ... ok
+test_symlink_stage_directory_rejected (__main__.Installation.test_symlink_stage_directory_rejected) ... ok
+test_touch_failure_aborts (__main__.Installation.test_touch_failure_aborts) ... ok
+test_upgrade_preserves_all_three_configs (__main__.Installation.test_upgrade_preserves_all_three_configs) ... ok
+test_upgrade_preserves_only_existing_config (__main__.Installation.test_upgrade_preserves_only_existing_config) ... ok
+
+----------------------------------------------------------------------
+Ran 46 tests in 1.947s
+
+OK
+EXIT 0; elapsed 2.287s
+PASS Publication: copy/readback, identical reuse, different-file refusal, symlink refusal
+
+Source SHA-256 (excluding generated records and packages):
+a6ec121947f43ef43a2139483ed36ed3349dc46b80d2cc475380f704db72f26b  ANALYSIS.md
+9167c5405ffc9c58b0641ca9b284be0fc78f1c1bc23dc4d976fa2f6f751314e7  README.md
+15a961825fd60645dfef53c0b53b5c20e5269d146be11a199b979bc8fa2372bc  build.py
+17339fb1632206d5a51e282b47268ffceef3f7ccc575ae8e1391a7bb2674c1e8  tests/acceptance.py
+e1623acc63985e7cf4a3054708084e71d82a5d39e2cae99cc947e6404c5ff9b0  tests/installer_tests.py
+08825be9e3109a8435cf35f718df5d7186d8bec8a27f60b388ea49d1fe218dd9  tests/mock_nodes.py
+79ad0329e03d603b16178ecc18d7943973a2d9d9eb8828ba589d19f9cc48f79f  verify.py
+51af7f241c44dc6c0e7f3ae3ce86be9f9df06161463a356f2a8d6f666ef9599d  module/META-INF/com/google/android/update-binary
+d2b8203193a083e43ad076fde01b9c7821e0aa521e1f8077b8628fb1cdb70c60  module/META-INF/com/google/android/updater-script
+0f420b6fd3a42cb6506cf378f5e39954f5decdc6d2e920eb118ff88b74d1309a  module/cpu.conf
+0041bdcf3bf4bd015cd63388145d67edf155dbcfd6ab7e5647d337060870051b  module/customize.sh
+231137150a4db265715acc0e6eb69de700549f3294da35898921155cc6c5f7b6  module/gpu.conf
+704547c97ab7446dad9d704cbe4f3c2adf6fcfb9d769044df842ee2c8d586e4b  module/lib/uv.sh
+f18855b86972ebfd6c2eb400b48af9c14770fbd3ae37f9777fd7dc4df1620ed3  module/module.conf
+e6c22152b68eb7e286e86c0d51793fd5efe03887bd73fec246e9a7afb6464cae  module/module.prop
+a7b5dc8c09151e2d3edb6e6cdd8e59e94814638717c114e71787cb34975561fa  module/service.sh
+
+RESULT: PASS (code and simulated installation)
+Final ZIP CRC, exact members, file modes, embedded checksums, external manifest
+and reproducible builds are checked after this record is packaged.
+Archive SHA-256 values are in the accompanying manifest and G90T_OPP_Undervolt-v0.1.0-SHA256SUMS.txt.
