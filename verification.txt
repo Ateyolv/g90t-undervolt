@@ -1,24 +1,24 @@
-G90T降压 v0.1.0-g90t：真实软件验收记录
-UTC: 2026-11-29T04:54:12.896438+00:00
+G90T降压 1.0.0：真实软件验收记录
+UTC: 2026-11-30T08:43:12.061599+00:00
 Python: 3.12.15
 Platform: Linux-4.14.356-openela-rc1-PooWeR-aarch64-with-glibc2.39
 Scope: temporary simulated EEM nodes and installer helpers only.
 No module installation, reboot, hardware voltage writes, or stability testing.
 
-PASS Python syntax: 5 source files
-PASS Screenshot metadata/comments, new ID paths, and 48 unchanged zero defaults
+PASS Python syntax: 6 source files
+PASS 1.0.0 metadata, shared VPROC2 comments, ID paths, and 64 enabled zero defaults with CCI in cpu.conf
 $ sh -n /root/workspace/g90t-undervolt/module/service.sh
 
-EXIT 0; elapsed 0.012s
+EXIT 0; elapsed 0.004s
 $ sh -n /root/workspace/g90t-undervolt/module/lib/uv.sh
 
-EXIT 0; elapsed 0.010s
+EXIT 0; elapsed 0.005s
 $ sh -n /root/workspace/g90t-undervolt/module/customize.sh
 
-EXIT 0; elapsed 0.006s
+EXIT 0; elapsed 0.004s
 $ sh -n /root/workspace/g90t-undervolt/module/META-INF/com/google/android/update-binary
 
-EXIT 0; elapsed 0.007s
+EXIT 0; elapsed 0.004s
 PASS Shell syntax: 4 production scripts
 $ /usr/local/bin/python3 tests/acceptance.py
 PASS all48_independent_absolute_targets_and_global0
@@ -53,8 +53,8 @@ PASS delay_fallback_negative
 PASS delay_fallback_text
 PASS delay_fallback_unknown
 PASS disable_during_delay
-PASS dynamic_20_opps_partial_unrestricted_integers
-PASS dynamic_8_opps_partial_unrestricted_integers
+PASS dynamic_20_opps_partial_nonpositive_targets
+PASS dynamic_8_opps_partial_nonpositive_targets
 PASS empty_cpu_config_is_no_op
 PASS gpu_invalid_duplicate_isolated
 PASS gpu_invalid_fraction_isolated
@@ -78,11 +78,46 @@ PASS shipped_defaults_zero_delay60
 PASS source_is_inert_and_shell_syntax_valid
 PASS transient_log_failure_buffers_and_flushes
 ----------------------------------------------------------------------
-Ran 56 tests in 46.655s
+Ran 56 tests in 33.814s
 
 OK
 TOTAL 56: PASS 56, FAIL 0
-EXIT 0; elapsed 47.012s
+EXIT 0; elapsed 33.961s
+$ /usr/local/bin/python3 tests/cci_tests.py
+test_all_roles_clamp_positive_targets_without_integer_overflow (__main__.CciAcceptance.test_all_roles_clamp_positive_targets_without_integer_overflow) ... ok
+test_bom_crlf_comments_spaces_canonical_numbers_no_final_newline (__main__.CciAcceptance.test_bom_crlf_comments_spaces_canonical_numbers_no_final_newline) ... ok
+test_cci_only_with_empty_cpu_gpu (__main__.CciAcceptance.test_cci_only_with_empty_cpu_gpu) ... ok
+test_cci_only_with_invalid_gpu_still_applies_and_exits_nonzero (__main__.CciAcceptance.test_cci_only_with_invalid_gpu_still_applies_and_exits_nonzero) ... ok
+test_complete_cpu_recovery_allows_cci_then_gpu (__main__.CciAcceptance.test_complete_cpu_recovery_allows_cci_then_gpu) ... ok
+test_corrupt_snapshot_is_consumed_and_never_writes (__main__.CciAcceptance.test_corrupt_snapshot_is_consumed_and_never_writes) ... ok
+test_cup_file_is_never_a_runtime_configuration_source (__main__.CciAcceptance.test_cup_file_is_never_a_runtime_configuration_source) ... ok
+test_cup_targets_cannot_enable_empty_cci_profile (__main__.CciAcceptance.test_cup_targets_cannot_enable_empty_cci_profile) ... ok
+test_dynamic_8_and_20_opps_partial_nonpositive_targets (__main__.CciAcceptance.test_dynamic_8_and_20_opps_partial_nonpositive_targets) ... ok
+test_empty_whitespace_and_comments_never_access_cci (__main__.CciAcceptance.test_empty_whitespace_and_comments_never_access_cci) ... ok
+test_gpu_failure_does_not_undo_successful_cci (__main__.CciAcceptance.test_gpu_failure_does_not_undo_successful_cci) ... ok
+test_incomplete_cci_recovery_keeps_offset_zero_and_stops_gpu (__main__.CciAcceptance.test_incomplete_cci_recovery_keeps_offset_zero_and_stops_gpu) ... ok
+test_incomplete_cpu_recovery_never_accesses_cci_or_gpu (__main__.CciAcceptance.test_incomplete_cpu_recovery_never_accesses_cci_or_gpu) ... ok
+test_independent_absolute_targets_snapshot_readback_and_group_order (__main__.CciAcceptance.test_independent_absolute_targets_snapshot_readback_and_group_order) ... ok
+test_invalid_cpu_and_gpu_configs_never_wait_or_access_nodes (__main__.CciAcceptance.test_invalid_cpu_and_gpu_configs_never_wait_or_access_nodes) ... ok
+test_leading_zero_start_delay_remains_positive_and_unclamped (__main__.CciAcceptance.test_leading_zero_start_delay_remains_positive_and_unclamped) ... ok
+test_ll_and_cci_conf_presence_does_not_gate_cpu (__main__.CciAcceptance.test_ll_and_cci_conf_presence_does_not_gate_cpu) ... ok
+test_matching_margins_still_clear_nonzero_offset (__main__.CciAcceptance.test_matching_margins_still_clear_nonzero_offset) ... ok
+test_missing_snapshot_nodes_never_partially_write (__main__.CciAcceptance.test_missing_snapshot_nodes_never_partially_write) ... ok
+test_mock_preserves_legacy_roles_and_adds_cci (__main__.CciAcceptance.test_mock_preserves_legacy_roles_and_adds_cci) ... ok
+test_offset_and_margin_fail_silent_corrupt_restore_full_snapshot (__main__.CciAcceptance.test_offset_and_margin_fail_silent_corrupt_restore_full_snapshot) ... ok
+test_out_of_range_preflight_performs_no_cci_writes (__main__.CciAcceptance.test_out_of_range_preflight_performs_no_cci_writes) ... ok
+test_plus_fraction_and_expression_are_invalid_in_every_role (__main__.CciAcceptance.test_plus_fraction_and_expression_are_invalid_in_every_role) ... ok
+test_positive_snapshot_margins_and_offsets_restore_without_clamping (__main__.CciAcceptance.test_positive_snapshot_margins_and_offsets_restore_without_clamping) ... ok
+test_repeat_is_idempotent_with_append_only_logs (__main__.CciAcceptance.test_repeat_is_idempotent_with_append_only_logs) ... ok
+test_shared_cpu_config_errors_disable_cpu_cci_but_not_gpu (__main__.CciAcceptance.test_shared_cpu_config_errors_disable_cpu_cci_but_not_gpu) ... ok
+test_shipped_cpu_enables_all16_zero_cci_targets (__main__.CciAcceptance.test_shipped_cpu_enables_all16_zero_cci_targets) ... ok
+
+----------------------------------------------------------------------
+Ran 27 tests in 55.676s
+
+OK
+TOTAL 27: FAILURES/ERRORS 0
+EXIT 0; elapsed 55.943s
 $ /usr/local/bin/python3 tests/installer_tests.py
 test_capability_without_version_0 (__main__.Bootstrap.test_capability_without_version_0) ... ok
 test_capability_without_version_99999999 (__main__.Bootstrap.test_capability_without_version_99999999) ... ok
@@ -95,12 +130,35 @@ test_install_status_126 (__main__.Bootstrap.test_install_status_126) ... ok
 test_install_status_37 (__main__.Bootstrap.test_install_status_37) ... ok
 test_missing_install_module_rejected (__main__.Bootstrap.test_missing_install_module_rejected) ... ok
 test_missing_util_rejected (__main__.Bootstrap.test_missing_util_rejected) ... ok
-test_active_stage_same_directory_does_not_copy_to_itself (__main__.Installation.test_active_stage_same_directory_does_not_copy_to_itself) ... ok
-test_copy_failure_aborts_without_permission_work (__main__.Installation.test_copy_failure_aborts_without_permission_work) ... ok
+test_active_stage_same_physical_directory_preserves_original_configs (__main__.Installation.test_active_stage_same_physical_directory_preserves_original_configs) ... ok
+test_all_cci_commented_out_remains_disabled (__main__.Installation.test_all_cci_commented_out_remains_disabled) ... ok
+test_blank_and_comment_only_legacy_cup_enable_defaults (__main__.Installation.test_blank_and_comment_only_legacy_cup_enable_defaults) ... ok
+test_bom_comment_only_cup_enables_defaults (__main__.Installation.test_bom_comment_only_cup_enables_defaults) ... ok
+test_bom_legacy_cup_preserves_activity_crlf_and_final_line (__main__.Installation.test_bom_legacy_cup_preserves_activity_crlf_and_final_line) ... ok
+test_commented_cci_template_without_equals_is_preserved (__main__.Installation.test_commented_cci_template_without_equals_is_preserved) ... ok
+test_copy_failure_cpu_conf (__main__.Installation.test_copy_failure_cpu_conf) ... ok
+test_copy_failure_gpu_conf (__main__.Installation.test_copy_failure_gpu_conf) ... ok
+test_copy_failure_module_conf (__main__.Installation.test_copy_failure_module_conf) ... ok
+test_default_append_failure_aborts_without_permission_work (__main__.Installation.test_default_append_failure_aborts_without_permission_work) ... ok
 test_directory_old_cpu_conf (__main__.Installation.test_directory_old_cpu_conf) ... ok
+test_directory_old_cup_conf (__main__.Installation.test_directory_old_cup_conf) ... ok
 test_directory_old_gpu_conf (__main__.Installation.test_directory_old_gpu_conf) ... ok
 test_directory_old_module_conf (__main__.Installation.test_directory_old_module_conf) ... ok
+test_directory_package_cpu_conf (__main__.Installation.test_directory_package_cpu_conf) ... ok
+test_directory_package_gpu_conf (__main__.Installation.test_directory_package_gpu_conf) ... ok
+test_directory_package_lib_uv_sh (__main__.Installation.test_directory_package_lib_uv_sh) ... ok
+test_directory_package_module_conf (__main__.Installation.test_directory_package_module_conf) ... ok
+test_directory_package_module_prop (__main__.Installation.test_directory_package_module_prop) ... ok
+test_directory_package_service_sh (__main__.Installation.test_directory_package_service_sh) ... ok
+test_existing_merged_cci_values_preserved_without_appending_cup (__main__.Installation.test_existing_merged_cci_values_preserved_without_appending_cup) ... ok
+test_fifo_old_cup_rejected_before_any_copy (__main__.Installation.test_fifo_old_cup_rejected_before_any_copy) ... ok
 test_first_install_defaults_permissions_and_skip_mount (__main__.Installation.test_first_install_defaults_permissions_and_skip_mount) ... ok
+test_incomplete_package_cci_defaults_abort_before_copy (__main__.Installation.test_incomplete_package_cci_defaults_abort_before_copy) ... ok
+test_invalid_legacy_text_is_retained_without_execution (__main__.Installation.test_invalid_legacy_text_is_retained_without_execution) ... ok
+test_legacy_cup_migrates_verbatim_with_newline_separator (__main__.Installation.test_legacy_cup_migrates_verbatim_with_newline_separator) ... ok
+test_legacy_cup_without_old_cpu_replaces_package_cci_defaults (__main__.Installation.test_legacy_cup_without_old_cpu_replaces_package_cci_defaults) ... ok
+test_legacy_read_failure_aborts_without_permission_work (__main__.Installation.test_legacy_read_failure_aborts_without_permission_work) ... ok
+test_migration_append_failure_aborts_without_permission_work (__main__.Installation.test_migration_append_failure_aborts_without_permission_work) ... ok
 test_missing_old_configs_retain_defaults (__main__.Installation.test_missing_old_configs_retain_defaults) ... ok
 test_missing_package_cpu_conf (__main__.Installation.test_missing_package_cpu_conf) ... ok
 test_missing_package_gpu_conf (__main__.Installation.test_missing_package_gpu_conf) ... ok
@@ -110,14 +168,20 @@ test_missing_package_module_prop (__main__.Installation.test_missing_package_mod
 test_missing_package_service_sh (__main__.Installation.test_missing_package_service_sh) ... ok
 test_no_version_bootmode_or_module_name_gate (__main__.Installation.test_no_version_bootmode_or_module_name_gate) ... ok
 test_nondirectory_active_path_rejected (__main__.Installation.test_nondirectory_active_path_rejected) ... ok
+test_old_cpu_gpu_and_delay_are_never_executed (__main__.Installation.test_old_cpu_gpu_and_delay_are_never_executed) ... ok
 test_permission_failure_cpu_conf (__main__.Installation.test_permission_failure_cpu_conf) ... ok
 test_permission_failure_gpu_conf (__main__.Installation.test_permission_failure_gpu_conf) ... ok
 test_permission_failure_lib_uv_sh (__main__.Installation.test_permission_failure_lib_uv_sh) ... ok
 test_permission_failure_module_conf (__main__.Installation.test_permission_failure_module_conf) ... ok
 test_permission_failure_recursive (__main__.Installation.test_permission_failure_recursive) ... ok
 test_permission_failure_service_sh (__main__.Installation.test_permission_failure_service_sh) ... ok
+test_scan_failure_old_cpu_conf (__main__.Installation.test_scan_failure_old_cpu_conf) ... ok
+test_scan_failure_old_cup_conf (__main__.Installation.test_scan_failure_old_cup_conf) ... ok
+test_shell_metacharacters_in_paths_do_not_execute (__main__.Installation.test_shell_metacharacters_in_paths_do_not_execute) ... ok
 test_symlink_active_directory_rejected (__main__.Installation.test_symlink_active_directory_rejected) ... ok
+test_symlink_library_directory_rejected (__main__.Installation.test_symlink_library_directory_rejected) ... ok
 test_symlink_old_cpu_conf (__main__.Installation.test_symlink_old_cpu_conf) ... ok
+test_symlink_old_cup_conf (__main__.Installation.test_symlink_old_cup_conf) ... ok
 test_symlink_old_gpu_conf (__main__.Installation.test_symlink_old_gpu_conf) ... ok
 test_symlink_old_module_conf (__main__.Installation.test_symlink_old_module_conf) ... ok
 test_symlink_package_cpu_conf (__main__.Installation.test_symlink_package_cpu_conf) ... ok
@@ -127,36 +191,49 @@ test_symlink_package_module_conf (__main__.Installation.test_symlink_package_mod
 test_symlink_package_module_prop (__main__.Installation.test_symlink_package_module_prop) ... ok
 test_symlink_package_service_sh (__main__.Installation.test_symlink_package_service_sh) ... ok
 test_symlink_stage_directory_rejected (__main__.Installation.test_symlink_stage_directory_rejected) ... ok
+test_symlink_stage_directory_with_trailing_slash_rejected (__main__.Installation.test_symlink_stage_directory_with_trailing_slash_rejected) ... ok
+test_three_config_upgrade_preserves_values_and_enables_default_cci (__main__.Installation.test_three_config_upgrade_preserves_values_and_enables_default_cci) ... ok
 test_touch_failure_aborts (__main__.Installation.test_touch_failure_aborts) ... ok
-test_upgrade_preserves_all_three_configs (__main__.Installation.test_upgrade_preserves_all_three_configs) ... ok
-test_upgrade_preserves_only_existing_config (__main__.Installation.test_upgrade_preserves_only_existing_config) ... ok
+test_unreadable_old_cpu_conf (__main__.Installation.test_unreadable_old_cpu_conf) ... ok
+test_unreadable_old_cup_conf (__main__.Installation.test_unreadable_old_cup_conf) ... ok
+test_unreadable_old_gpu_conf (__main__.Installation.test_unreadable_old_gpu_conf) ... ok
+test_unreadable_old_module_conf (__main__.Installation.test_unreadable_old_module_conf) ... ok
+test_unreadable_package_cpu_conf (__main__.Installation.test_unreadable_package_cpu_conf) ... ok
+test_unreadable_package_defaults_abort_before_copy (__main__.Installation.test_unreadable_package_defaults_abort_before_copy) ... ok
+test_unreadable_package_gpu_conf (__main__.Installation.test_unreadable_package_gpu_conf) ... ok
+test_unreadable_package_lib_uv_sh (__main__.Installation.test_unreadable_package_lib_uv_sh) ... ok
+test_unreadable_package_module_conf (__main__.Installation.test_unreadable_package_module_conf) ... ok
+test_unreadable_package_module_prop (__main__.Installation.test_unreadable_package_module_prop) ... ok
+test_unreadable_package_service_sh (__main__.Installation.test_unreadable_package_service_sh) ... ok
+test_upgrade_preserves_only_existing_gpu_config (__main__.Installation.test_upgrade_preserves_only_existing_gpu_config) ... ok
 
 ----------------------------------------------------------------------
-Ran 46 tests in 1.947s
+Ran 87 tests in 3.713s
 
 OK
-EXIT 0; elapsed 2.287s
+EXIT 0; elapsed 4.000s
 PASS Publication: copy/readback, identical reuse, different-file refusal, symlink refusal
 
 Source SHA-256 (excluding generated records and packages):
-a6ec121947f43ef43a2139483ed36ed3349dc46b80d2cc475380f704db72f26b  ANALYSIS.md
-9167c5405ffc9c58b0641ca9b284be0fc78f1c1bc23dc4d976fa2f6f751314e7  README.md
-15a961825fd60645dfef53c0b53b5c20e5269d146be11a199b979bc8fa2372bc  build.py
-17339fb1632206d5a51e282b47268ffceef3f7ccc575ae8e1391a7bb2674c1e8  tests/acceptance.py
-e1623acc63985e7cf4a3054708084e71d82a5d39e2cae99cc947e6404c5ff9b0  tests/installer_tests.py
-08825be9e3109a8435cf35f718df5d7186d8bec8a27f60b388ea49d1fe218dd9  tests/mock_nodes.py
-79ad0329e03d603b16178ecc18d7943973a2d9d9eb8828ba589d19f9cc48f79f  verify.py
+8d1b7430ba5ca0e8d23134768625b009127298184c81019936df68b555ed3c20  ANALYSIS.md
+9475d8df40f18050197ce9c6b64364659289aeeb5ba4f2f9155ae11e3fbf7933  README.md
+43290aa5f64301f0af715894cced19d7d6af38b2d13ab26a3ed96ae419cfd3f2  build.py
+5dc5e01ea0922cd763995886c6677a613241ceb2924379b4beb36a565cf9d15e  tests/acceptance.py
+660b4b21e73f6c4347eb0941ce7204b21db0fe462aa7168a1da5b7d25af4c5de  tests/cci_tests.py
+2cd5a02ec7b8b3da4eea38ce2decc591dea538154ae1c8a3b9fed73dde53b102  tests/installer_tests.py
+c8a0f7465e0ad231cecc0fbb5efdb1ee0a038916e93774dff33c98c98817d8e3  tests/mock_nodes.py
+2c28f3817c8b38dc5fddb11f8c2ce74ba57d1c062912ab878f499a5268215998  verify.py
 51af7f241c44dc6c0e7f3ae3ce86be9f9df06161463a356f2a8d6f666ef9599d  module/META-INF/com/google/android/update-binary
 d2b8203193a083e43ad076fde01b9c7821e0aa521e1f8077b8628fb1cdb70c60  module/META-INF/com/google/android/updater-script
-0f420b6fd3a42cb6506cf378f5e39954f5decdc6d2e920eb118ff88b74d1309a  module/cpu.conf
-0041bdcf3bf4bd015cd63388145d67edf155dbcfd6ab7e5647d337060870051b  module/customize.sh
-231137150a4db265715acc0e6eb69de700549f3294da35898921155cc6c5f7b6  module/gpu.conf
-704547c97ab7446dad9d704cbe4f3c2adf6fcfb9d769044df842ee2c8d586e4b  module/lib/uv.sh
+d0e4561f8ee6d0b23c01773cadc70a485c55cb50d6a5dbaae0b8ca1a4f103f3f  module/cpu.conf
+0c83ebe33d283fc8ef9b227bd6966d9b6be040fd92b5ac1d7653f87d40be96f1  module/customize.sh
+23742645e36d88c8a5c7eef244dca9d0f9b942818a28ff538757ff695b96b97c  module/gpu.conf
+41f9ff931cc447bc4709458804ac09b69a051bd9ebb5dc464e9419ecd25c6143  module/lib/uv.sh
 f18855b86972ebfd6c2eb400b48af9c14770fbd3ae37f9777fd7dc4df1620ed3  module/module.conf
-e6c22152b68eb7e286e86c0d51793fd5efe03887bd73fec246e9a7afb6464cae  module/module.prop
+8b53e94366952f9c1d8abcfad7cc116c146c7903643231a0abc1914e02679925  module/module.prop
 a7b5dc8c09151e2d3edb6e6cdd8e59e94814638717c114e71787cb34975561fa  module/service.sh
 
 RESULT: PASS (code and simulated installation)
 Final ZIP CRC, exact members, file modes, embedded checksums, external manifest
 and reproducible builds are checked after this record is packaged.
-Archive SHA-256 values are in the accompanying manifest and G90T_OPP_Undervolt-v0.1.0-SHA256SUMS.txt.
+Archive SHA-256 values are in the accompanying manifest and G90T_OPP_Undervolt-v1.0.0-SHA256SUMS.txt.

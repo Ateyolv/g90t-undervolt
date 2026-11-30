@@ -10,6 +10,7 @@ import tempfile
 import threading
 
 ROLES = ('B', 'L', 'GPU')
+ALL_ROLES = ('B', 'L', 'CCI', 'GPU')
 LOG_PATH = '/storage/emulated/0/降压日志.log'
 LOCK_PATH = '/dev/.G90T_OPP_Undervolt-opp.lock'
 END = '__UV_MOCK_RESPONSE_END_73df__'
@@ -41,7 +42,7 @@ uv_release_lock() {
 '''
 
 def node(role, kind):
-    assert role in ROLES and kind in ('offset', 'margin')
+    assert role in ALL_ROLES and kind in ('offset', 'margin')
     return '/proc/eem/EEM_DET_' + role + ('/eem_offset' if kind == 'offset' else '/eem_setmargin')
 
 def profile(roles, values=None):
@@ -73,14 +74,14 @@ class Mock:
         self.log_path = self.root / 'log.txt'
         self.log_path.write_text('')
         self.state = {r: {'offset': (offsets or {}).get(r, 0),
-                          'margins': list((margins or {}).get(r, [0] * count))} for r in ROLES}
+                          'margins': list((margins or {}).get(r, [0] * count))} for r in ALL_ROLES}
         self.initial = copy.deepcopy(self.state)
         self.events = []; self.errors = []; self.unsafe = []; self.clock = 0
         self.log_fail = log_fail; self.log_fail_count = log_fail_count
         self.lock_busy = lock_busy; self.locked = False; self.disable_at = disable_at
         self.missing = set(); self.corrupt_next = set()
         self.faults = [dict(f, remaining=f.get('count', 1)) for f in faults]
-        self.paths = {node(r, k): (r, k) for r in ROLES for k in ('offset', 'margin')}
+        self.paths = {node(r, k): (r, k) for r in ALL_ROLES for k in ('offset', 'margin')}
         self.write_profiles()
         self.request = self.root / 'request'; self.response = self.root / 'response'
         for p in (self.request, self.response): os.mkfifo(p, 0o600)
@@ -96,7 +97,9 @@ class Mock:
         self.temp.cleanup()
 
     def write_profiles(self, values=None, delay='START_DELAY=20\n'):
-        (self.module / 'cpu.conf').write_text(profile(('B', 'L'), values))
+        # Legacy acceptance fixtures have no CCI targets unless explicitly supplied.
+        cpu_roles = ('B', 'L', 'CCI') if values is not None and 'CCI' in values else ('B', 'L')
+        (self.module / 'cpu.conf').write_text(profile(cpu_roles, values))
         (self.module / 'gpu.conf').write_text(profile(('GPU',), values))
         (self.module / 'module.conf').write_text(delay)
 

@@ -12,8 +12,8 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent
 MODULE_ID = 'G90T_OPP_Undervolt'
-VERSION = 'v0.1.0-g90t'
-BASE = 'G90T_OPP_Undervolt-v0.1.0'
+VERSION = '1.0.0'
+BASE = 'G90T_OPP_Undervolt-v1.0.0'
 SUMS_NAME = BASE + '-SHA256SUMS.txt'
 PUBLISH_DIR = Path('/sdcard/Download/DSH-Go')
 MODULE_FILES = {
@@ -29,7 +29,8 @@ MODULE_FILES = {
 }
 SOURCE_FILES = (
     'README.md', 'ANALYSIS.md', 'build.py', 'verify.py', 'verification.txt',
-    'tests/mock_nodes.py', 'tests/acceptance.py', 'tests/installer_tests.py',
+    'tests/mock_nodes.py', 'tests/acceptance.py', 'tests/cci_tests.py',
+    'tests/installer_tests.py',
 )
 
 

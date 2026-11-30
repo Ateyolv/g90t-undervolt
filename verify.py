@@ -43,42 +43,53 @@ def run(command: list[str], transcript: list[str]) -> str:
     return output
 
 
+def check_test_completion(output: str, label: str) -> None:
+    totals = re.findall(r'^TOTAL (\d+): PASS (\d+), FAIL (\d+)\s*$', output, re.MULTILINE)
+    if totals:
+        require(len(totals) == 1, f'{label} reported ambiguous test totals')
+        total, passed, failed = map(int, totals[0])
+        require(total > 0 and passed == total and failed == 0,
+                f'{label} did not report consistent successful test totals')
+        return
+    completed = re.findall(
+        r'^Ran ([1-9]\d*) tests? in [^\n]+\n\s*\nOK(?: \([^\n]*\))?\s*$',
+        output, re.MULTILINE)
+    require(len(completed) == 1, f'{label} did not report a successful completed test run')
+
+
 def check_release_metadata() -> None:
     expected = {
         'id': 'G90T_OPP_Undervolt',
         'name': 'G90T降压',
-        'version': 'v0.1.0-g90t',
-        'versionCode': '40000',
-        'author': '自由电子（原模块）；随风二改',
-        'description': 'G90T/MT6785 CPU与GPU逐OPP调压。cpu.conf、gpu.conf和module.conf位于模块目录；启动延时默认60秒。日志保留在/storage/emulated/0/降压日志.log。请自行填写已经验证的参数。',
+        'version': '1.0.0',
+        'versionCode': '100000',
+        'author': '随风二改',
+        'description': 'G90T/MT6785 CPU、CCI与GPU逐OPP调压。cpu.conf包含大小核及CCI，CCI默认启用；小核与CCI共用VPROC2电轨，实际电压由VPROC2决定。OPP填写0或负整数，正整数应用时按0处理。启动默认延时60秒，日志：/storage/emulated/0/降压日志.log。',
     }
     lines = (ROOT / 'module/module.prop').read_text(encoding='utf-8').splitlines()
     require(len(lines) == len(expected) and dict(line.split('=', 1) for line in lines) == expected,
-            'Module metadata does not match the approved screenshot text')
+            'Module metadata does not match the approved CPU/CCI/GPU configuration text')
     require(pack.MODULE_ID == expected['id'] and pack.VERSION == expected['version'],
             'Build metadata differs from module.prop')
-    cpu_header = '\n'.join((
-        '# CPU 逐 OPP 配置，仅由模块目录读取。改动在下次启动时生效。',
-        '# B=大核，L=小核；下面列出常用的 OPP 0–15，可按实际节点增删。',
-        '# 数值是 eem_setmargin 的绝对目标 margin step，不是毫伏。',
-        '# 按填写的整数直接写入，不额外限定幅度；0 表示将该档 margin 设为 0。',
-        '# 未配置的档位保留当前 margin；OPP 编号沿用驱动顺序，不重新排序。',
-        '', '# 请填入已经验证的逐档值。不要把配置作为 shell 脚本运行。',
-        '', '# CPU 大核', ''))
-    gpu_header = '\n'.join((
-        '# GPU 逐 OPP 配置，仅由模块目录读取。改动在下次启动时生效。',
-        '# G90T 接口：/proc/eem/EEM_DET_GPU/eem_setmargin',
-        '# 数值是 setopp 写入的绝对目标 margin step，不是毫伏。',
-        '# 档位沿用 EEM 顺序，不与其他频率表重排；下面 0–15 可按实际节点增删。',
-        '# 按填写的整数直接写入，不额外限定幅度；0 表示将该档 margin 设为 0。',
-        '# 请填入已经验证的逐档值。不要把配置作为 shell 脚本运行。', '', ''))
     cpu = (ROOT / 'module/cpu.conf').read_text(encoding='utf-8')
     gpu = (ROOT / 'module/gpu.conf').read_text(encoding='utf-8')
-    require(cpu.startswith(cpu_header) and gpu.startswith(gpu_header),
-            'Configuration comments do not match the screenshots')
-    rows = re.findall(r'^((?:B|L|GPU)_OPP_\d+)=(.*)$', cpu + '\n' + gpu, re.MULTILINE)
-    defaults = {f'{role}_OPP_{i}': '0' for role in ('B', 'L', 'GPU') for i in range(16)}
-    require(len(rows) == 48 and dict(rows) == defaults, 'Shipped OPP defaults changed')
+    for text in (cpu, gpu):
+        require('只填写 0 或负整数' in text and '正整数按 0 应用' in text,
+                'Configuration must explain nonpositive OPP targets')
+        require('不是毫伏' in text and '未配置档位保留当前 margin' in text,
+                'Configuration must explain margin units and omitted OPPs')
+    require('小核与 CCI 共用 VPROC2 电轨，实际电压由 VPROC2 决定' in cpu,
+            'CPU configuration must explain the shared VPROC2 rail')
+    require('CCI 默认启用' in cpu,
+            'CPU configuration must explain enabled CCI defaults')
+    cpu_rows = re.findall(r'^((?:B|L|CCI)_OPP_\d+)=(.*)$', cpu, re.MULTILINE)
+    gpu_rows = re.findall(r'^(GPU_OPP_\d+)=(.*)$', gpu, re.MULTILINE)
+    defaults = {f'{role}_OPP_{i}': '0' for role in ('B', 'L', 'CCI', 'GPU') for i in range(16)}
+    rows = cpu_rows + gpu_rows
+    require(len(cpu_rows) == 48 and len(gpu_rows) == 16 and dict(rows) == defaults,
+            'Shipped defaults must enable all 64 zero OPP targets, including CCI in cpu.conf')
+    require('cup.conf' not in pack.MODULE_FILES and not (ROOT / 'module/cup.conf').exists(),
+            'Separate CCI configuration must not be packaged or left in module sources')
     for name in pack.MODULE_FILES:
         require(b'DimensityDropVoltage' not in (ROOT / 'module' / name).read_bytes(),
                 f'Old runtime identity remains: {name}')
@@ -181,11 +192,12 @@ def check_publishing() -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--publish', action='store_true', help='Publish only after all checks pass')
+    parser.add_argument('--output', type=Path, help='Output directory (default: project dist/)')
     args = parser.parse_args()
     started = time.monotonic()
     report = ROOT / 'verification.txt'
     transcript = [
-        'G90T降压 v0.1.0-g90t：真实软件验收记录',
+        'G90T降压 1.0.0：真实软件验收记录',
         'UTC: ' + datetime.now(timezone.utc).isoformat(),
         'Python: ' + platform.python_version(),
         'Platform: ' + platform.platform(),
@@ -194,13 +206,15 @@ def main() -> int:
         '',
     ]
     try:
-        for relative in ('build.py', 'verify.py', 'tests/mock_nodes.py',
-                         'tests/acceptance.py', 'tests/installer_tests.py'):
+        python_sources = ('build.py', 'verify.py', 'tests/mock_nodes.py',
+                          'tests/acceptance.py', 'tests/cci_tests.py', 'tests/installer_tests.py')
+        for relative in python_sources:
             ast.parse((ROOT / relative).read_text(encoding='utf-8'), filename=relative)
-        transcript.append('PASS Python syntax: 5 source files')
+        transcript.append(f'PASS Python syntax: {len(python_sources)} source files')
         check_release_metadata()
-        transcript.append('PASS Screenshot metadata/comments, new ID paths, and 48 unchanged zero defaults')
-        print('PASS Screenshot metadata/comments, new ID paths, and 48 unchanged zero defaults', flush=True)
+        metadata_status = 'PASS 1.0.0 metadata, shared VPROC2 comments, ID paths, and 64 enabled zero defaults with CCI in cpu.conf'
+        transcript.append(metadata_status)
+        print(metadata_status, flush=True)
         for relative in ('service.sh', 'lib/uv.sh', 'customize.sh',
                          'META-INF/com/google/android/update-binary'):
             run(['sh', '-n', str(ROOT / 'module' / relative)], transcript)
@@ -208,9 +222,10 @@ def main() -> int:
         behavior = run([sys.executable, 'tests/acceptance.py'], transcript)
         require(re.search(r'TOTAL 56: PASS 56, FAIL 0', behavior) is not None,
                 'Behavioral test coverage changed or did not finish')
+        cci = run([sys.executable, 'tests/cci_tests.py'], transcript)
+        check_test_completion(cci, 'CCI tests')
         installation = run([sys.executable, 'tests/installer_tests.py'], transcript)
-        require(re.search(r'Ran \d+ tests?', installation) is not None,
-                'Installer tests did not report a completed test run')
+        check_test_completion(installation, 'Installer tests')
         check_publishing()
         transcript.append('PASS Publication: copy/readback, identical reuse, different-file refusal, symlink refusal')
         transcript.extend(['', 'Source SHA-256 (excluding generated records and packages):'])
@@ -223,7 +238,7 @@ def main() -> int:
                            'and reproducible builds are checked after this record is packaged.',
                            f'Archive SHA-256 values are in the accompanying manifest and {pack.SUMS_NAME}.'])
         report.write_text('\n'.join(transcript) + '\n', encoding='utf-8')
-        products = pack.build()
+        products = pack.build(args.output)
         check_products(products)
         with tempfile.TemporaryDirectory(prefix='opp-reproducible-') as temporary:
             repeated = pack.build(Path(temporary))

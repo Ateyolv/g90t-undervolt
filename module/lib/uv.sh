@@ -88,7 +88,7 @@ uv_parse_config() {
     uv_trim "${UV_PC_LINE%%=*}"; UV_PC_KEY=$UV_TRIMMED
     uv_trim "${UV_PC_LINE#*=}"; UV_PC_VALUE=$UV_TRIMMED
     case "$UV_PC_KIND:$UV_PC_KEY" in
-      cpu:B_OPP_*|cpu:L_OPP_*|gpu:GPU_OPP_*)
+      cpu:B_OPP_*|cpu:L_OPP_*|cpu:CCI_OPP_*|gpu:GPU_OPP_*|cci:CCI_OPP_*)
         UV_PC_ROLE=${UV_PC_KEY%%_OPP_*}; UV_PC_INDEX=${UV_PC_KEY#*_OPP_}
         uv_index "$UV_PC_INDEX" && uv_number "$UV_PC_INDEX" || { UV_ERROR="invalid key: $UV_PC_KEY"; return 1; }
         UV_PC_KEY=${UV_PC_ROLE}_OPP_$UV_NUMBER
@@ -100,6 +100,10 @@ uv_parse_config() {
     uv_number "$UV_PC_VALUE" || { UV_ERROR="invalid integer: $UV_PC_KEY"; return 1; }
     if [ "$UV_PC_KIND" = module ]; then
       if [ "${#UV_NUMBER}" -gt 3 ] || [ "$UV_NUMBER" -lt 20 ] || [ "$UV_NUMBER" -gt 240 ]; then UV_ERROR='START_DELAY outside 20..240'; return 1; fi
+    else
+      # Clamp only configured OPP targets, never readback or recovery values.
+      # Sign inspection also handles positive integers wider than shell arithmetic.
+      case "$UV_NUMBER" in -*) ;; *) UV_NUMBER=0 ;; esac
     fi
     UV_PC_SEEN=$UV_PC_SEEN$UV_PC_KEY'|'
     UV_PROFILE="$UV_PROFILE$UV_PC_KEY=$UV_NUMBER
@@ -107,7 +111,7 @@ uv_parse_config() {
     UV_PC_COUNT=$((UV_PC_COUNT + 1))
   done < "$UV_PC_FILE"
   case "$UV_PC_KIND" in
-    cpu|gpu) return 0 ;;
+    cpu|gpu|cci) return 0 ;;
     module) [ "$UV_PC_COUNT" = 1 ] && return 0 ;;
   esac
   UV_ERROR="invalid $UV_PC_KIND configuration ($UV_PC_COUNT entries)"; return 1
@@ -136,6 +140,7 @@ uv_role_paths() {
     B) UV_DETECTOR=/proc/eem/EEM_DET_B ;;
     L) UV_DETECTOR=/proc/eem/EEM_DET_L ;;
     GPU) UV_DETECTOR=/proc/eem/EEM_DET_GPU ;;
+    CCI) UV_DETECTOR=/proc/eem/EEM_DET_CCI ;;
     *) return 1 ;;
   esac
   UV_OFFSET_NODE=$UV_DETECTOR/eem_offset
@@ -185,6 +190,7 @@ uv_snapshot_role() {
     B) UV_SAVE_B_OFFSET=$UV_SNAP_OFFSET; UV_SAVE_B_MARGIN=$UV_MARGIN ;;
     L) UV_SAVE_L_OFFSET=$UV_SNAP_OFFSET; UV_SAVE_L_MARGIN=$UV_MARGIN ;;
     GPU) UV_SAVE_GPU_OFFSET=$UV_SNAP_OFFSET; UV_SAVE_GPU_MARGIN=$UV_MARGIN ;;
+    CCI) UV_SAVE_CCI_OFFSET=$UV_SNAP_OFFSET; UV_SAVE_CCI_MARGIN=$UV_MARGIN ;;
   esac
 }
 uv_saved_role() {
@@ -192,12 +198,18 @@ uv_saved_role() {
     B) UV_SAVED_OFFSET=$UV_SAVE_B_OFFSET; UV_SAVED_MARGIN=$UV_SAVE_B_MARGIN ;;
     L) UV_SAVED_OFFSET=$UV_SAVE_L_OFFSET; UV_SAVED_MARGIN=$UV_SAVE_L_MARGIN ;;
     GPU) UV_SAVED_OFFSET=$UV_SAVE_GPU_OFFSET; UV_SAVED_MARGIN=$UV_SAVE_GPU_MARGIN ;;
+    CCI) UV_SAVED_OFFSET=$UV_SAVE_CCI_OFFSET; UV_SAVED_MARGIN=$UV_SAVE_CCI_MARGIN ;;
     *) return 1 ;;
   esac
 }
 uv_make_target() {
   UV_TARGET_ROLE=$1; UV_TARGET_MARGIN=
-  case "$UV_TARGET_ROLE" in B|L) UV_TARGET_PROFILE=$UV_CPU_PROFILE ;; GPU) UV_TARGET_PROFILE=$UV_GPU_PROFILE ;; *) return 1 ;; esac
+  case "$UV_TARGET_ROLE" in
+    B|L) UV_TARGET_PROFILE=$UV_CPU_PROFILE ;;
+    GPU) UV_TARGET_PROFILE=$UV_GPU_PROFILE ;;
+    CCI) UV_TARGET_PROFILE=$UV_CCI_PROFILE ;;
+    *) return 1 ;;
+  esac
   while IFS='=' read -r UV_TARGET_KEY UV_TARGET_VALUE; do
     case "$UV_TARGET_KEY" in
       "${UV_TARGET_ROLE}_OPP_"*)
@@ -287,7 +299,12 @@ UV_RESTORE_ROWS
 }
 uv_apply_group() {
   UV_GROUP=$1
-  case "$UV_GROUP" in cpu) UV_GROUP_CANDIDATES='B L' ;; gpu) UV_GROUP_CANDIDATES=GPU ;; *) return 1 ;; esac
+  case "$UV_GROUP" in
+    cpu) UV_GROUP_CANDIDATES='B L' ;;
+    cci) UV_GROUP_CANDIDATES=CCI ;;
+    gpu) UV_GROUP_CANDIDATES=GPU ;;
+    *) return 1 ;;
+  esac
   UV_GROUP_ROLES=
   for UV_GROUP_ROLE in $UV_GROUP_CANDIDATES; do
     uv_make_target "$UV_GROUP_ROLE" || return 1
@@ -354,8 +371,8 @@ uv_init() {
   UV_LOCK=/dev/.G90T_OPP_Undervolt-opp.lock
   UV_LOCK_OWNED=0; UV_TXN_ACTIVE=0; UV_TXN_KIND=; UV_RECOVERY_FAILED=0
   UV_PENDING_LOG=; UV_LOG_LOST=0
-  UV_CPU_PROFILE=; UV_GPU_PROFILE=
-  UV_CPU_VALID=0; UV_GPU_VALID=0
+  UV_CPU_PROFILE=; UV_GPU_PROFILE=; UV_CCI_PROFILE=
+  UV_CPU_VALID=0; UV_GPU_VALID=0; UV_CCI_VALID=0
   UV_READY_TIMEOUT=300
   return 0
 }
@@ -405,12 +422,13 @@ uv_main() {
   trap 'uv_on_signal 1' HUP
   trap 'uv_on_signal 2' INT
   trap 'uv_on_signal 15' TERM
-  uv_log INFO 'G90T_OPP_Undervolt v0.1.0-g90t service started; no legacy DEX'
+  uv_log INFO 'G90T_OPP_Undervolt v1.0.0 service started; no legacy DEX'
   uv_load_delay "$UV_MODDIR/module.conf"
   if [ -n "$UV_DELAY_WARNING" ]; then uv_log WARN "INVALID_DELAY $UV_DELAY_WARNING"; fi
   UV_RESULT=0
   if uv_parse_config "$UV_MODDIR/cpu.conf" cpu; then
     UV_CPU_PROFILE=$UV_PROFILE; UV_CPU_VALID=1
+    UV_CCI_PROFILE=$UV_CPU_PROFILE; UV_CCI_VALID=1
   else
     uv_log ERROR "INVALID_CPU_CONFIG $UV_ERROR"; UV_RESULT=1
   fi
@@ -419,7 +437,7 @@ uv_main() {
   else
     uv_log ERROR "INVALID_GPU_CONFIG $UV_ERROR"; UV_RESULT=1
   fi
-  if [ "$UV_CPU_VALID" = 0 ] && [ "$UV_GPU_VALID" = 0 ]; then uv_finish 1; return "$?"; fi
+  if [ "$UV_CPU_VALID" = 0 ] && [ "$UV_GPU_VALID" = 0 ] && [ "$UV_CCI_VALID" = 0 ]; then uv_finish 1; return "$?"; fi
   uv_wait_for_start
   UV_WAIT_RC=$?
   if [ "$UV_WAIT_RC" != 0 ]; then uv_finish "$UV_WAIT_RC"; return "$?"; fi
@@ -428,6 +446,11 @@ uv_main() {
     printf '%s\n' 'LOG_UNAVAILABLE: continuing configured OPP writes; final status will report logging errors' >&2
   fi
   if [ "$UV_CPU_VALID" = 1 ]; then uv_apply_group cpu || UV_RESULT=1; fi
+  if [ "$UV_RECOVERY_FAILED" = 1 ]; then
+    uv_log ERROR 'ABORT_REMAINING_GROUPS: recovery incomplete'
+    uv_finish 1; return "$?"
+  fi
+  if [ "$UV_CCI_VALID" = 1 ]; then uv_apply_group cci || UV_RESULT=1; fi
   if [ "$UV_RECOVERY_FAILED" = 1 ]; then
     uv_log ERROR 'ABORT_REMAINING_GROUPS: recovery incomplete'
     uv_finish 1; return "$?"

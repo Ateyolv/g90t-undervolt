@@ -1,6 +1,6 @@
 id=G90T_OPP_Undervolt
 name=G90T降压
-version=v0.1.0-g90t
-versionCode=40000
-author=自由电子（原模块）；随风二改
-description=G90T/MT6785 CPU与GPU逐OPP调压。cpu.conf、gpu.conf和module.conf位于模块目录；启动延时默认60秒。日志保留在/storage/emulated/0/降压日志.log。请自行填写已经验证的参数。
+version=1.0.0
+versionCode=100000
+author=随风二改
+description=G90T/MT6785 CPU、CCI与GPU逐OPP调压。cpu.conf包含大小核及CCI，CCI默认启用；小核与CCI共用VPROC2电轨，实际电压由VPROC2决定。OPP填写0或负整数，正整数应用时按0处理。启动默认延时60秒，日志：/storage/emulated/0/降压日志.log。

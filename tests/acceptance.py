@@ -6,7 +6,7 @@ import shlex
 import subprocess
 import sys
 import unittest
-from mock_nodes import Mock, ROLES, node, declaration_only
+from mock_nodes import ALL_ROLES, Mock, ROLES, node, declaration_only
 
 ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / 'module/lib/uv.sh'
@@ -48,7 +48,9 @@ class Acceptance(unittest.TestCase):
             (m.module / file).write_bytes((ROOT / 'module' / file).read_bytes())
         self.run_case(m)
         self.assertEqual(m.clock, 60); self.assertEqual(m.writes, [])
-        for role in ROLES: self.assertEqual(m.state[role]['margins'], [0] * 16)
+        for role in ALL_ROLES: self.assertEqual(m.state[role]['margins'], [0] * 16)
+        self.assertIn('APPLIED group=cci ', m.log)
+        self.assertIn('G90T_OPP_Undervolt v1.0.0 service started', m.log)
 
     def test_all48_independent_absolute_targets_and_global0(self):
         m = self.mock(offsets=OFFSETS); self.targets(m); self.run_case(m)
@@ -155,11 +157,11 @@ def partial_case(count):
         self.run_case(m)
         for r in ROLES:
             expected = old[r].copy()
-            for i,v in changes[r].items(): expected[i]=v
+            for i,v in changes[r].items(): expected[i]=min(v, 0)
             self.assertEqual(m.state[r], {'offset':0,'margins':expected})
         self.assertEqual(len([e for e in m.writes if e['kind']=='margin']), 5)
     return test
-for count in (8, 20): register(f'dynamic_{count}_opps_partial_unrestricted_integers', partial_case(count))
+for count in (8, 20): register(f'dynamic_{count}_opps_partial_nonpositive_targets', partial_case(count))
 
 
 def invalid_profile_case(group, kind):
