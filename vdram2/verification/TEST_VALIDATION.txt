@@ -1,0 +1,7 @@
+Final parent-run offline validation.
+Compile: gcc -std=c11 -Wall -Wextra -Werror -O2 -Wl,--wrap=ioctl -o test_observe590 test_observe590.c
+Compilation exit=0; mock process exit=0.
+SELF_TEST_OK: pure software CRC/encoding; no device access.
+OFFLINE_TESTS_PASSED: cases=503 assertions=3272; no /sys, /dev or hardware mode used.
+
+The test-only cleanup-guard override was limited to pre-restore reads; final readback follows simulated applied restore. Production source was unchanged by this mock correction.

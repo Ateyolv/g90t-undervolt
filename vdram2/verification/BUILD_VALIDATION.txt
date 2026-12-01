@@ -1,0 +1,9 @@
+Build: native aarch64 Linux GCC, static ELF64 AArch64 (machine 183), no PT_INTERP.
+Command: gcc -std=c11 -Wall -Wextra -Werror -O2 -static -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wl,-z,relro,-z,now -o mt6360-vdram2-hold590-60s-r2-aarch64 observe590.c
+Compilation exit=0. Software --self-test exit=0. No hardware modes executed by build validation.
+Launcher dash/bash syntax checks passed. Five default/help/invalid CLI cases passed with no hardware access.
+Binary bytes: 712888
+Binary SHA256: ede6caa67d66d210bc8ca3caa6bb416446f74638debc62e60fd9af6c2d575e24
+
+Source read-only review: fixed target/framing; cached driver voltage is metadata only; raw10/other raw revoke observation restore eligibility; one cleanup classification and at most one restore ioctl; monotonic deadlines; no catch-up bursts; common signals flag-only; SIGKILL/hang recovery not guaranteed.
+Core/transport mocked test results are in TEST_VALIDATION.txt. These do not establish hardware or memory stability.

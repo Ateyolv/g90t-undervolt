@@ -1,0 +1,25 @@
+Repository-layout validation: 2026-12-01
+Platform: AArch64 Linux; GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.1)
+
+Command: make -C vdram2 check
+Result: PASS
+- Production source compiled with C11, -Wall -Wextra -Werror -O2,
+  static linking, stack protector, FORTIFY_SOURCE=2, RELRO and NOW.
+- Production --self-test: PASS; pure software CRC/encoding only.
+- Mock transport/clock suite: PASS; 503 cases, 3272 assertions.
+- Launcher sh syntax check: PASS.
+- No hardware modes, /sys reads or /dev access were requested by these checks.
+
+Published-artifact integrity: PASS
+- Original ZIP SHA-256 matched the previously published package.
+- ZIP SHA256SUMS matched verification/ORIGINAL_PACKAGE_SHA256SUMS.
+- All 9 manifest members matched the reorganized repository files byte-for-byte.
+- Published executable: ELF64 little-endian, AArch64 machine 183,
+  no PT_INTERP program header.
+- Rebuilt executable matched the published executable byte-for-byte.
+- Rebuilt/published executable SHA-256:
+  ede6caa67d66d210bc8ca3caa6bb416446f74638debc62e60fd9af6c2d575e24
+
+This record verifies build/test and artifact identity only. Device observations
+are separately transcribed in docs/DEVICE_RESULT.md. Offline checks do not
+establish physical voltage, memory stability or DDR OPP coverage.
