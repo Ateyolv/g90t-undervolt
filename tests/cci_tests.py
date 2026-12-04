@@ -97,21 +97,26 @@ class CciAcceptance(unittest.TestCase):
         self.assertEqual(final_reads, {'offset', 'margin'})
         cpu_done = next(e['seq'] for e in m.events if e['op'] == 'log'
                         and 'APPLIED group=cpu ' in e['value'])
-        cci_start = min(e['seq'] for e in m.events if e.get('role') == 'CCI')
-        gpu_start = min(e['seq'] for e in m.events if e.get('role') == 'GPU')
+        gpu_done = next(e['seq'] for e in m.events if e['op'] == 'log'
+                        and 'APPLIED group=gpu ' in e['value'])
+        cpu_start = min(e['seq'] for e in m.events if e['op'] == 'write'
+                        and e.get('role') in ('B', 'L'))
+        cci_start = min(e['seq'] for e in m.events if e['op'] == 'write'
+                        and e.get('role') == 'CCI')
+        self.assertLess(gpu_done, cpu_start)
         self.assertLess(cpu_done, cci_start)
-        self.assertLess(applied, gpu_start)
+        self.assertLess(cci_start, applied)
 
-    def test_repeat_is_idempotent_with_append_only_logs(self):
+    def test_repeat_is_idempotent_with_one_previous_log_backup(self):
         m = self.mock(offsets=OFFSETS, margins=MARGINS)
         self.targets(m)
         self.run_case(m)
-        writes, log = len(m.writes), m.log
+        writes, previous = len(m.writes), m.log
         self.run_case(m)
         self.assertEqual(len(m.writes), writes)
         self.assert_targets(m)
-        self.assertTrue(m.log.startswith(log))
-        self.assertEqual(m.log.count('COMPLETE exit=0'), 2)
+        self.assertEqual(m.backup_log, previous)
+        self.assertEqual(m.log.count('FINAL_EXIT=0'), 1)
 
     def test_matching_margins_still_clear_nonzero_offset(self):
         m = self.mock(offsets={'CCI': -19}, margins={'CCI': TARGET['CCI']})
@@ -295,7 +300,7 @@ class CciAcceptance(unittest.TestCase):
             with self.subTest(kind=kind, mode=mode):
                 restore = {'op': 'write', 'role': 'CCI', 'kind': kind, 'mode': mode}
                 if kind == 'margin':
-                    restore.update(index=0, value=f'setopp 0 {MARGINS["CCI"][0]}')
+                    restore.update(index=15, value=f'setopp 15 {MARGINS["CCI"][15]}')
                 else:
                     restore['value'] = str(OFFSETS['CCI'])
                 m = self.mock(offsets=OFFSETS, margins=MARGINS, faults=[
@@ -304,11 +309,14 @@ class CciAcceptance(unittest.TestCase):
                 self.targets(m)
                 self.run_case(m, False)
                 self.assert_faults_consumed(m)
-                self.assert_targets(m, ('B', 'L'))
-                self.assert_untouched(m, ('GPU',))
+                self.assert_targets(m, ('B', 'L', 'GPU'))
                 self.assertEqual(m.state['CCI']['offset'], 0)
                 self.assertIn('ROLLBACK_INCOMPLETE group=cci', m.log)
-                self.assertIn('ABORT_REMAINING_GROUPS', m.log)
+                self.assertNotIn('APPLIED group=cci', m.log)
+                cci_writes = [e for e in m.writes if e.get('role') == 'CCI']
+                self.assertTrue(cci_writes)
+                last_cci_write = max(e['seq'] for e in cci_writes)
+                self.assertFalse([e for e in m.writes if e['seq'] > last_cci_write])
                 if kind == 'offset':
                     self.assertEqual(m.state['CCI']['margins'], m.initial['CCI']['margins'])
                 else:
@@ -322,7 +330,9 @@ class CciAcceptance(unittest.TestCase):
         self.targets(m)
         self.run_case(m, False)
         self.assert_faults_consumed(m)
-        self.assert_untouched(m, ('CCI', 'GPU'))
+        self.assert_untouched(m, ('CCI',))
+        self.assert_targets(m, ('GPU',))
+        self.assertIn('APPLIED group=gpu', m.log)
         self.assertIn('ROLLBACK_INCOMPLETE group=cpu', m.log)
 
     def test_complete_cpu_recovery_allows_cci_then_gpu(self):
@@ -424,7 +434,7 @@ class CciAcceptance(unittest.TestCase):
                     self.assertTrue(any(e['kind'] == 'offset' and e['value'] == str(offsets[restored])
                                         for e in writes))
                     self.assertTrue(any(e['kind'] == 'margin' and
-                                        e['value'] == f'setopp 0 {margins[restored][0]}'
+                                        e['value'] == f'setopp 15 {margins[restored][15]}'
                                         for e in writes))
                 self.assertIn(f'ROLLED_BACK group={group}', m.log)
                 self.assertNotIn('ROLLBACK_INCOMPLETE', m.log)

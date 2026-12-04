@@ -11,7 +11,7 @@ while :; do
 done
 [ -n "$MODPATH" ] && [ -d "$MODPATH" ] && [ ! -L "$g90t_stage_path" ] || abort '! 无效的模块安装目录。'
 
-ui_print '- G90T降压 v1.0.0'
+ui_print '- G90T降压 v1.7.0'
 [ -d "$MODPATH/lib" ] && [ ! -L "$MODPATH/lib" ] || abort '! 运行核心目录不安全。'
 for required in module.prop service.sh lib/uv.sh cpu.conf gpu.conf module.conf; do
   [ -f "$MODPATH/$required" ] && [ -r "$MODPATH/$required" ] && [ ! -L "$MODPATH/$required" ] || abort "! 缺少文件或文件不安全：$required"
@@ -137,6 +137,7 @@ for cfg in cpu.conf gpu.conf module.conf; do
 done
 touch "$MODPATH/skip_mount" || abort '! 无法创建 skip_mount。'
 ui_print '- 配置：模块目录内 cpu.conf / gpu.conf / module.conf（CCI_OPP_* 位于 cpu.conf）'
-ui_print '- 日志：/storage/emulated/0/降压日志.log'
-ui_print '- 新装 CPU/GPU/CCI 默认 margin 为 0；启动延时 60 秒。'
+ui_print '- 日志：/storage/emulated/0/降压日志.log；每次运行轮换，保留上一份为 .1。'
+ui_print '- 新装 CPU/GPU/CCI 默认 margin 为 0；OPP15→0，顺序 GPU→CPU→CCI。'
+ui_print '- 启动延时 60 秒；接口缺失时最多额外等 25 秒并重试一次。'
 ui_print '- 请填写已验证的 OPP 参数；重启后生效。'

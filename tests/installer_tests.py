@@ -144,7 +144,7 @@ class Installation(unittest.TestCase):
         return values
 
     def assert_default_cci(self, cpu):
-        self.assertEqual(active_cci(cpu), [(f'CCI_OPP_{index}'.encode(), b'0') for index in range(16)])
+        self.assertEqual(active_cci(cpu), [(f'CCI_OPP_{index}'.encode(), b'0') for index in range(15, -1, -1)])
 
     def assert_no_permission_work(self):
         self.assertFalse(any(line.startswith(('perm|', 'recursive|', 'touch|'))
@@ -174,7 +174,7 @@ class Installation(unittest.TestCase):
             self.assertIn(f'perm|{self.stage / name}|0|0|{mode}', calls)
         self.assertFalse(any(line.startswith(('cp|', 'cat|')) for line in calls))
         self.assert_no_cup_installed()
-        self.assertIn('v1.0.0', result.stdout)
+        self.assertIn('v1.7.0', result.stdout)
         self.assertIn('CPU/GPU/CCI 默认 margin 为 0', result.stdout)
         self.assertNotIn('cup.conf', result.stdout)
 

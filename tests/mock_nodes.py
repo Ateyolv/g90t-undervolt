@@ -8,6 +8,7 @@ import select
 import subprocess
 import tempfile
 import threading
+import time
 
 ROLES = ('B', 'L', 'GPU')
 ALL_ROLES = ('B', 'L', 'CCI', 'GPU')
@@ -27,12 +28,38 @@ uv_mock_rpc() {
   [ "$UV_MOCK_STATUS" = 0 ]
 }
 uv_read_node() { uv_mock_rpc read "$1"; }
-uv_write_node() { uv_mock_rpc write "$1" "$2"; }
-uv_node_readable() { uv_mock_rpc readable "$1"; }
+uv_write_node() {
+  uv_mock_rpc write "$1" "$2" || return 1
+  if [ -n "${UV_MOCK_SIGNAL_WRITE-}" ]; then
+    case "$1|$2" in
+      "${UV_MOCK_SIGNAL_WRITE}"*)
+        UV_MOCK_SIGNAL_WRITE=
+        kill -TERM "$$"
+        ;;
+    esac
+  fi
+}
+uv_node_readable() {
+  uv_mock_rpc readable "$1"
+}
 uv_system_ready() { uv_mock_rpc ready; }
 uv_now_seconds() { uv_mock_rpc now; }
 uv_pause() { uv_mock_rpc pause; }
-uv_log_sink() { uv_mock_rpc log "$UV_LOG_PATH" "$1"; }
+uv_log_sink() {
+  [ "$UV_LOG_FD_OPEN" = 1 ] || return 1
+  uv_mock_rpc log "$UV_LOG_PATH" "$1"
+}
+uv_rotate_logs() {
+  if uv_mock_rpc rotate "$UV_LOG_PATH" "$UV_LOG_BACKUP"; then
+    UV_LOG_FD_OPEN=1
+    if [ "${UV_MOCK_SIGNAL_ROTATE-}" = 1 ]; then
+      UV_MOCK_SIGNAL_ROTATE=
+      kill -TERM "$$"
+    fi
+    return 0
+  fi
+  return 1
+}
 uv_acquire_lock() { if uv_mock_rpc acquire "$UV_LOCK"; then UV_LOCK_OWNED=1; return 0; fi; return 1; }
 uv_release_lock() {
   [ "${UV_LOCK_OWNED:-0}" = 1 ] || return 0
@@ -64,7 +91,9 @@ def declaration_only(path):
 
 class Mock:
     def __init__(self, library, *, count=16, offsets=None, margins=None, faults=(), log_fail=False,
-                 log_fail_count=0, lock_busy=False, disable_at=None, module_name='module'):
+                 log_fail_count=0, rotate_fail=False, lock_busy=False, release_fail=False,
+                 disable_at=None, present_at=None, signal_at=None, signal_write=None,
+                 signal_rotate=False, module_name='module'):
         self.library = Path(library).resolve()
         declaration_only(self.library)
         self.temp = tempfile.TemporaryDirectory(prefix='g90t-opp-test-')
@@ -72,14 +101,17 @@ class Mock:
         self.module = self.root / module_name
         self.module.mkdir()
         self.log_path = self.root / 'log.txt'
-        self.log_path.write_text('')
+        self.backup_path = self.root / 'log.txt.1'
         self.state = {r: {'offset': (offsets or {}).get(r, 0),
                           'margins': list((margins or {}).get(r, [0] * count))} for r in ALL_ROLES}
         self.initial = copy.deepcopy(self.state)
         self.events = []; self.errors = []; self.unsafe = []; self.clock = 0
-        self.log_fail = log_fail; self.log_fail_count = log_fail_count
-        self.lock_busy = lock_busy; self.locked = False; self.disable_at = disable_at
-        self.missing = set(); self.corrupt_next = set()
+        self.log_fail = log_fail; self.log_fail_count = log_fail_count; self.rotate_fail = rotate_fail
+        self.lock_busy = lock_busy; self.release_fail = release_fail
+        self.locked = False; self.disable_at = disable_at; self.signal_at = signal_at
+        self.signal_write = signal_write; self.signal_rotate = signal_rotate
+        self.present_at = dict(present_at or {}); self.missing = set(); self.corrupt_next = set()
+        self.signal_sent = False; self.shell_pid = None
         self.faults = [dict(f, remaining=f.get('count', 1)) for f in faults]
         self.paths = {node(r, k): (r, k) for r in ALL_ROLES for k in ('offset', 'margin')}
         self.write_profiles()
@@ -106,16 +138,28 @@ class Mock:
     @property
     def writes(self): return [e for e in self.events if e['op'] == 'write']
     @property
-    def log(self): return self.log_path.read_text()
+    def log(self): return self.log_path.read_text() if self.log_path.exists() else ''
+    @property
+    def backup_log(self): return self.backup_path.read_text() if self.backup_path.exists() else ''
 
     def run(self, source_only=False):
         declaration_only(self.library)
         env = os.environ.copy()
         env.update(UV_LIBRARY=str(self.library), UV_MODULE=str(self.module),
                    UV_MOCK_REQUEST=str(self.request), UV_MOCK_RESPONSE=str(self.response))
+        if self.signal_rotate:
+            env['UV_MOCK_SIGNAL_ROTATE'] = '1'
+        if self.signal_write:
+            signal_role, signal_kind, signal_index, _ = self.signal_write
+            signal_path = node(signal_role, signal_kind)
+            signal_prefix = f'{signal_path}|setopp {signal_index} ' if signal_kind == 'margin' else f'{signal_path}|0'
+            env['UV_MOCK_SIGNAL_WRITE'] = signal_prefix
         tail = 'printf SOURCE_ONLY_OK' if source_only else 'uv_main "$UV_MODULE"'
-        result = subprocess.run(['sh', '-c', '. "$UV_LIBRARY" || exit 90\n' + OVERRIDES + '\n' + tail],
-                                env=env, cwd=self.root, capture_output=True, text=True, timeout=30)
+        process = subprocess.Popen(['sh', '-c', '. "$UV_LIBRARY" || exit 90\n' + OVERRIDES + '\n' + tail],
+                                   env=env, cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.shell_pid = process.pid
+        stdout, stderr = process.communicate(timeout=30)
+        result = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
         if self.errors: raise AssertionError(self.errors)
         if self.unsafe: raise AssertionError(self.unsafe)
         return result
@@ -126,7 +170,7 @@ class Mock:
         if op in ('read', 'write', 'readable'):
             if path not in self.paths: self.unsafe.append(path); return 1, ''
             role, kind = self.paths[path]; e.update(role=role, kind=kind)
-            if path in self.missing: return 1, ''
+            if path in self.missing or self.clock < self.present_at.get(path, -1): return 1, ''
             if op == 'write' and kind == 'margin':
                 parts = value.split()
                 if len(parts) != 3 or parts[0] != 'setopp': return 1, ''
@@ -154,8 +198,19 @@ class Mock:
         if op == 'pause':
             self.clock += 1
             if self.disable_at is not None and self.clock >= self.disable_at: (self.module / 'disable').touch()
+            if self.signal_at is not None and self.clock >= self.signal_at[0] and not self.signal_sent:
+                self.signal_sent = True
+                os.kill(self.shell_pid, self.signal_at[1])
+                time.sleep(0.02)
             return 0, ''
         if op == 'ready': return 1, ''
+        if op == 'rotate':
+            if path != LOG_PATH or value != LOG_PATH + '.1':
+                self.unsafe.append((path, value)); return 1, ''
+            if self.rotate_fail: return 1, ''
+            if self.log_path.exists(): self.backup_path.write_bytes(self.log_path.read_bytes())
+            self.log_path.write_text('')
+            return 0, ''
         if op == 'log':
             if path != LOG_PATH: self.unsafe.append(path); return 1, ''
             if self.log_fail or self.log_fail_count:
@@ -168,7 +223,9 @@ class Mock:
             if op == 'acquire':
                 if self.lock_busy or self.locked: return 1, ''
                 self.locked = True
-            else: self.locked = False
+            else:
+                if self.release_fail: return 1, ''
+                self.locked = False
             return 0, ''
         self.unsafe.append(op); return 1, ''
 

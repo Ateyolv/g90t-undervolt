@@ -13,43 +13,175 @@ uv_write_node() { printf '%s\n' "$2" > "$1"; }
 uv_node_readable() { [ -f "$1" ] && [ -r "$1" ] && [ ! -L "$1" ]; }
 uv_disabled() { [ -e "$UV_MODDIR/disable" ] || [ -e "$UV_MODDIR/remove" ]; }
 
+uv_process_start_token() {
+  UV_PS_TOKEN=$(
+    UV_PS_FILE=/proc/$1/stat
+    [ -r "$UV_PS_FILE" ] || exit 1
+    IFS= read -r UV_PS_LINE < "$UV_PS_FILE" || exit 1
+    UV_PS_REST=${UV_PS_LINE##*) }
+    [ "$UV_PS_REST" != "$UV_PS_LINE" ] || exit 1
+    set -f
+    set -- $UV_PS_REST
+    [ -n "${20-}" ] || exit 1
+    printf '%s\n' "${20}"
+  ) || return 1
+  [ -n "$UV_PS_TOKEN" ] || return 1
+  printf '%s\n' "$UV_PS_TOKEN"
+}
+uv_lock_try_create() {
+  (umask 077; mkdir "$UV_LOCK") 2>/dev/null || return 1
+  UV_LOCK_PROC_START=$(uv_process_start_token "$$") || {
+    rmdir "$UV_LOCK" 2>/dev/null || :
+    return 1
+  }
+  UV_LOCK_TOKEN=$$:$UV_LOCK_PROC_START
+  if ! (umask 077; printf '%s %s\n' "$$" "$UV_LOCK_PROC_START" > "$UV_LOCK/owner"); then
+    rm -f "$UV_LOCK/owner" 2>/dev/null || :
+    rmdir "$UV_LOCK" 2>/dev/null || :
+    return 1
+  fi
+  UV_LOCK_OWNED=1
+  return 0
+}
+uv_lock_owner_is_live() {
+  UV_LOCK_OWNER_PID=$1; UV_LOCK_OWNER_START=$2
+  uv_index "$UV_LOCK_OWNER_PID" && [ "$UV_LOCK_OWNER_PID" -gt 0 ] || return 1
+  uv_index "$UV_LOCK_OWNER_START" || return 1
+  UV_LIVE_START=$(uv_process_start_token "$UV_LOCK_OWNER_PID") || return 1
+  [ "$UV_LIVE_START" = "$UV_LOCK_OWNER_START" ]
+}
+uv_reap_stale_lock() {
+  [ "$UV_LOCK" = /dev/.G90T_OPP_Undervolt-opp.lock ] || return 1
+  [ -d "$UV_LOCK" ] && [ ! -L "$UV_LOCK" ] || return 1
+  [ -f "$UV_LOCK/owner" ] && [ ! -L "$UV_LOCK/owner" ] || return 1
+  IFS=' ' read -r UV_STALE_PID UV_STALE_START < "$UV_LOCK/owner" || return 1
+  uv_index "$UV_STALE_PID" && [ "$UV_STALE_PID" -gt 0 ] || return 1
+  uv_index "$UV_STALE_START" || return 1
+  if [ -d "/proc/$UV_STALE_PID" ]; then
+    UV_LIVE_START=$(uv_process_start_token "$UV_STALE_PID") || return 1
+    [ "$UV_LIVE_START" != "$UV_STALE_START" ] || return 1
+  fi
+  UV_STALE_TOKEN=$UV_STALE_PID:$UV_STALE_START
+  UV_REAP_DIR=$UV_LOCK/reap
+  mkdir "$UV_REAP_DIR" 2>/dev/null || return 1
+  IFS=' ' read -r UV_CHECK_PID UV_CHECK_START < "$UV_LOCK/owner" || { rmdir "$UV_REAP_DIR" 2>/dev/null || :; return 1; }
+  if [ "$UV_CHECK_PID:$UV_CHECK_START" != "$UV_STALE_TOKEN" ]; then
+    rmdir "$UV_REAP_DIR" 2>/dev/null || :
+    return 1
+  fi
+  if [ -d "/proc/$UV_CHECK_PID" ]; then
+    UV_CHECK_LIVE_START=$(uv_process_start_token "$UV_CHECK_PID") || {
+      rmdir "$UV_REAP_DIR" 2>/dev/null || :
+      return 1
+    }
+    if [ "$UV_CHECK_LIVE_START" = "$UV_CHECK_START" ]; then
+      rmdir "$UV_REAP_DIR" 2>/dev/null || :
+      return 1
+    fi
+  fi
+  UV_RETIRED_LOCK=$UV_LOCK.stale.$$.$UV_STARTED
+  if ! (umask 077; mkdir "$UV_RETIRED_LOCK") 2>/dev/null; then
+    rmdir "$UV_REAP_DIR" 2>/dev/null || :
+    return 1
+  fi
+  if ! mv "$UV_LOCK" "$UV_RETIRED_LOCK/retired"; then
+    rmdir "$UV_RETIRED_LOCK" 2>/dev/null || :
+    rmdir "$UV_REAP_DIR" 2>/dev/null || :
+    return 1
+  fi
+  rm -f "$UV_RETIRED_LOCK/retired/owner" 2>/dev/null || :
+  rmdir "$UV_RETIRED_LOCK/retired/reap" 2>/dev/null || :
+  rmdir "$UV_RETIRED_LOCK/retired" 2>/dev/null || :
+  rmdir "$UV_RETIRED_LOCK" 2>/dev/null || :
+  return 0
+}
 uv_acquire_lock() {
   [ "$UV_LOCK" = /dev/.G90T_OPP_Undervolt-opp.lock ] || return 1
-  (umask 077; mkdir "$UV_LOCK") 2>/dev/null || return 1
-  UV_LOCK_OWNED=1
+  uv_lock_try_create && return 0
+  uv_reap_stale_lock || return 1
+  uv_lock_try_create
 }
 uv_release_lock() {
   [ "$UV_LOCK_OWNED" = 1 ] || return 0
   [ "$UV_LOCK" = /dev/.G90T_OPP_Undervolt-opp.lock ] || return 1
-  rmdir "$UV_LOCK" 2>/dev/null || return 1
+  [ -f "$UV_LOCK/owner" ] && [ ! -L "$UV_LOCK/owner" ] || return 1
+  IFS=' ' read -r UV_OWNER_PID UV_OWNER_START < "$UV_LOCK/owner" || return 1
+  [ "$UV_OWNER_PID:$UV_OWNER_START" = "$UV_LOCK_TOKEN" ] || return 1
+  rm -f "$UV_LOCK/owner" 2>/dev/null || return 1
+  if ! rmdir "$UV_LOCK" 2>/dev/null; then
+    (umask 077; printf '%s %s\n' "$$" "$UV_LOCK_PROC_START" > "$UV_LOCK/owner") 2>/dev/null || :
+    return 1
+  fi
   UV_LOCK_OWNED=0
 }
 
 uv_log_sink() {
   [ "$UV_LOG_PATH" = /storage/emulated/0/降压日志.log ] || return 1
-  [ -d /storage/emulated/0 ] || return 1
-  [ ! -L "$UV_LOG_PATH" ] || return 1
-  if [ -e "$UV_LOG_PATH" ] && [ ! -f "$UV_LOG_PATH" ]; then return 1; fi
-  (umask 022; printf '%s\n' "$1" >> "$UV_LOG_PATH")
+  [ "$UV_LOG_FD_OPEN" = 1 ] || return 1
+  printf '%s\n' "$1" >&9
 }
-uv_flush_log() {
-  [ -n "$UV_PENDING_LOG" ] || return 0
-  uv_log_sink "$UV_PENDING_LOG" || return 1
-  UV_PENDING_LOG=
+uv_rotate_logs() {
+  [ "$UV_LOG_PATH" = /storage/emulated/0/降压日志.log ] || return 1
+  [ "$UV_LOG_BACKUP" = /storage/emulated/0/降压日志.log.1 ] || return 1
+  [ -d /storage/emulated/0 ] || return 1
+  [ ! -L "$UV_LOG_PATH" ] && [ ! -L "$UV_LOG_BACKUP" ] || return 1
+  if [ -e "$UV_LOG_PATH" ] && [ ! -f "$UV_LOG_PATH" ]; then return 1; fi
+  if [ -e "$UV_LOG_BACKUP" ] && [ ! -f "$UV_LOG_BACKUP" ]; then return 1; fi
+  UV_LOG_TEMP=/storage/emulated/0/.降压日志.log.new.$$
+  UV_LOG_BACKUP_STAGE=/storage/emulated/0/.降压日志.log.old.$$
+  [ ! -e "$UV_LOG_TEMP" ] && [ ! -L "$UV_LOG_TEMP" ] || return 1
+  [ ! -e "$UV_LOG_BACKUP_STAGE" ] && [ ! -L "$UV_LOG_BACKUP_STAGE" ] || return 1
+  set -C
+  if exec 9> "$UV_LOG_TEMP"; then :; else set +C; return 1; fi
+  set +C
+  UV_LOG_FD_OPEN=1
+  chmod 600 "$UV_LOG_TEMP" || { exec 9>&-; UV_LOG_FD_OPEN=0; rm -f "$UV_LOG_TEMP" 2>/dev/null || :; return 1; }
+  UV_LOG_BACKUP_STAGED=0; UV_LOG_CURRENT_MOVED=0
+  if [ -e "$UV_LOG_BACKUP" ]; then
+    if ! mv "$UV_LOG_BACKUP" "$UV_LOG_BACKUP_STAGE"; then
+      exec 9>&-; UV_LOG_FD_OPEN=0; rm -f "$UV_LOG_TEMP" 2>/dev/null || :; return 1
+    fi
+    UV_LOG_BACKUP_STAGED=1
+    if [ -L "$UV_LOG_BACKUP_STAGE" ] || [ ! -f "$UV_LOG_BACKUP_STAGE" ]; then
+      mv "$UV_LOG_BACKUP_STAGE" "$UV_LOG_BACKUP" 2>/dev/null || :
+      exec 9>&-; UV_LOG_FD_OPEN=0; rm -f "$UV_LOG_TEMP" 2>/dev/null || :; return 1
+    fi
+  fi
+  if [ -e "$UV_LOG_PATH" ]; then
+    if ! mv "$UV_LOG_PATH" "$UV_LOG_BACKUP"; then
+      if [ "$UV_LOG_BACKUP_STAGED" = 1 ]; then mv "$UV_LOG_BACKUP_STAGE" "$UV_LOG_BACKUP" 2>/dev/null || :; fi
+      exec 9>&-; UV_LOG_FD_OPEN=0; rm -f "$UV_LOG_TEMP" 2>/dev/null || :; return 1
+    fi
+    UV_LOG_CURRENT_MOVED=1
+    if [ -L "$UV_LOG_BACKUP" ] || [ ! -f "$UV_LOG_BACKUP" ] || ! chmod 600 "$UV_LOG_BACKUP"; then
+      if [ ! -e "$UV_LOG_PATH" ] && [ ! -L "$UV_LOG_PATH" ]; then mv "$UV_LOG_BACKUP" "$UV_LOG_PATH" 2>/dev/null || :; fi
+      if [ "$UV_LOG_BACKUP_STAGED" = 1 ] && [ ! -e "$UV_LOG_BACKUP" ] && [ ! -L "$UV_LOG_BACKUP" ]; then mv "$UV_LOG_BACKUP_STAGE" "$UV_LOG_BACKUP" 2>/dev/null || :; fi
+      exec 9>&-; UV_LOG_FD_OPEN=0; rm -f "$UV_LOG_TEMP" 2>/dev/null || :; return 1
+    fi
+  fi
+  if ! mv "$UV_LOG_TEMP" "$UV_LOG_PATH"; then
+    if [ "$UV_LOG_CURRENT_MOVED" = 1 ] && [ ! -e "$UV_LOG_PATH" ] && [ ! -L "$UV_LOG_PATH" ]; then
+      mv "$UV_LOG_BACKUP" "$UV_LOG_PATH" 2>/dev/null || :
+    fi
+    if [ "$UV_LOG_BACKUP_STAGED" = 1 ] && [ ! -e "$UV_LOG_BACKUP" ] && [ ! -L "$UV_LOG_BACKUP" ]; then
+      mv "$UV_LOG_BACKUP_STAGE" "$UV_LOG_BACKUP" 2>/dev/null || :
+    fi
+    exec 9>&-; UV_LOG_FD_OPEN=0; rm -f "$UV_LOG_TEMP" 2>/dev/null || :; return 1
+  fi
+  if [ "$UV_LOG_BACKUP_STAGED" = 1 ]; then rm -f "$UV_LOG_BACKUP_STAGE" 2>/dev/null || :; fi
+  UV_LOG_FILE_ENABLED=1
+  return 0
 }
 uv_log() {
   UV_LOG_TIME=$(date '+%Y-%m-%d %H:%M:%S%z' 2>/dev/null) || UV_LOG_TIME=unknown-time
   UV_LOG_LINE="[$UV_LOG_TIME] [$1] $2"
-  printf '%s\n' "$UV_LOG_LINE" >&2
-  if [ -n "$UV_PENDING_LOG" ]; then
-    UV_PENDING_LOG="$UV_PENDING_LOG
-$UV_LOG_LINE"
-  else
-    UV_PENDING_LOG=$UV_LOG_LINE
+  if [ "$UV_LOG_FILE_ENABLED" = 1 ] && ! uv_log_sink "$UV_LOG_LINE"; then
+    UV_LOG_FILE_ENABLED=0
+    UV_LOG_FAILED=1
+    if [ "$UV_LOG_FD_OPEN" = 1 ]; then exec 9>&-; UV_LOG_FD_OPEN=0; fi
+    printf '%s\n' 'LOG_UNAVAILABLE: file logging disabled after write failure' >&2
   fi
-  # Normal operation logs fewer than 200 lines. Never silently hide lost logs.
-  if [ "${#UV_PENDING_LOG}" -gt 65536 ]; then UV_LOG_LOST=1; fi
-  uv_flush_log || :
+  printf '%s\n' "$UV_LOG_LINE" >&2
   return 0
 }
 
@@ -210,17 +342,19 @@ uv_make_target() {
     CCI) UV_TARGET_PROFILE=$UV_CCI_PROFILE ;;
     *) return 1 ;;
   esac
-  while IFS='=' read -r UV_TARGET_KEY UV_TARGET_VALUE; do
-    case "$UV_TARGET_KEY" in
-      "${UV_TARGET_ROLE}_OPP_"*)
-        UV_TARGET_INDEX=${UV_TARGET_KEY#*_OPP_}
-        UV_TARGET_MARGIN="$UV_TARGET_MARGIN$UV_TARGET_INDEX=$UV_TARGET_VALUE
-"
-        ;;
-    esac
-  done <<UV_TARGET_ROWS
+  # Configuration order is not trusted; apply the numerically largest OPP first.
+  UV_TARGET_MARGIN=$(
+    while IFS='=' read -r UV_TARGET_KEY UV_TARGET_VALUE; do
+      case "$UV_TARGET_KEY" in
+        "${UV_TARGET_ROLE}_OPP_"*)
+          UV_TARGET_INDEX=${UV_TARGET_KEY#*_OPP_}
+          printf '%s=%s\n' "$UV_TARGET_INDEX" "$UV_TARGET_VALUE"
+          ;;
+      esac
+    done <<UV_TARGET_ROWS | sort -rn
 $UV_TARGET_PROFILE
 UV_TARGET_ROWS
+  )
 }
 uv_target_exists() {
   UV_TE_TABLE=$1; UV_TE_TARGET=$2
@@ -239,6 +373,49 @@ uv_target_matches() {
   done <<UV_TM_ROWS
 $UV_TM_TARGET
 UV_TM_ROWS
+}
+# Check only the interfaces needed by this group, before any group write.
+# The one delayed retry is shared by all groups in this service run.
+uv_group_interfaces_present() {
+  UV_GI_GROUP=$1
+  case "$UV_GI_GROUP" in
+    cpu) UV_GI_CANDIDATES='B L' ;;
+    cci) UV_GI_CANDIDATES=CCI ;;
+    gpu) UV_GI_CANDIDATES=GPU ;;
+    *) return 1 ;;
+  esac
+  UV_GI_ACTIVE=0
+  for UV_GI_ROLE in $UV_GI_CANDIDATES; do
+    uv_make_target "$UV_GI_ROLE" || return 1
+    [ -n "$UV_TARGET_MARGIN" ] || continue
+    UV_GI_ACTIVE=1
+    uv_role_paths "$UV_GI_ROLE" || return 1
+    uv_node_readable "$UV_OFFSET_NODE" && uv_node_readable "$UV_MARGIN_NODE" || return 1
+  done
+  [ "$UV_GI_ACTIVE" = 1 ] || return 0
+  return 0
+}
+uv_wait_for_group_interfaces() {
+  UV_WGI_GROUP=$1
+  if uv_group_interfaces_present "$UV_WGI_GROUP"; then return 0; fi
+  if [ "$UV_INTERFACE_DELAY_USED" = 1 ]; then
+    uv_log ERROR "INTERFACE_MISSING group=$UV_WGI_GROUP; one retry already used"
+    return 1
+  fi
+  UV_INTERFACE_DELAY_USED=1
+  uv_log WARN "INTERFACE_MISSING group=$UV_WGI_GROUP; delaying=25 seconds once"
+  UV_WGI_TICKS=0
+  while [ "$UV_WGI_TICKS" -lt 25 ]; do
+    if uv_disabled; then uv_log WARN "DISABLED during interface wait group=$UV_WGI_GROUP"; return 2; fi
+    uv_pause || { uv_log ERROR 'INTERFACE_WAIT_FAILED'; return 1; }
+    UV_WGI_TICKS=$((UV_WGI_TICKS + 1))
+  done
+  if uv_group_interfaces_present "$UV_WGI_GROUP"; then
+    uv_log INFO "INTERFACES_READY group=$UV_WGI_GROUP retry_elapsed=25"
+    return 0
+  fi
+  uv_log ERROR "INTERFACE_MISSING group=$UV_WGI_GROUP after one 25-second retry"
+  return 1
 }
 uv_set_offset_checked() {
   UV_SO_ROLE=$1; UV_SO_VALUE=$2
@@ -311,6 +488,9 @@ uv_apply_group() {
     if [ -n "$UV_TARGET_MARGIN" ]; then UV_GROUP_ROLES="$UV_GROUP_ROLES $UV_GROUP_ROLE"; fi
   done
   if [ -z "$UV_GROUP_ROLES" ]; then uv_log INFO "SKIPPED_EMPTY group=$UV_GROUP"; return 0; fi
+  # Check interfaces before the group's snapshot/write phase. If the retry still
+  # fails, continue into the existing snapshot path so it reports no writes.
+  uv_wait_for_group_interfaces "$UV_GROUP" || :
   # Snapshot the actual table and confirm configured indices before any write.
   for UV_GROUP_ROLE in $UV_GROUP_ROLES; do
     if ! uv_snapshot_role "$UV_GROUP_ROLE"; then
@@ -368,9 +548,12 @@ uv_init() {
   LC_ALL=C; export LC_ALL
   umask 077
   UV_LOG_PATH=/storage/emulated/0/降压日志.log
+  UV_LOG_BACKUP=/storage/emulated/0/降压日志.log.1
+  UV_LOG_FILE_ENABLED=0; UV_LOG_FAILED=0; UV_LOG_FD_OPEN=0
   UV_LOCK=/dev/.G90T_OPP_Undervolt-opp.lock
-  UV_LOCK_OWNED=0; UV_TXN_ACTIVE=0; UV_TXN_KIND=; UV_RECOVERY_FAILED=0
-  UV_PENDING_LOG=; UV_LOG_LOST=0
+  UV_LOCK_OWNED=0; UV_LOCK_TOKEN=; UV_TXN_ACTIVE=0; UV_TXN_KIND=; UV_RECOVERY_FAILED=0
+  UV_INTERFACE_DELAY_USED=0
+  UV_PENDING_SIGNAL=; UV_LOG_ROTATING=0
   UV_CPU_PROFILE=; UV_GPU_PROFILE=; UV_CCI_PROFILE=
   UV_CPU_VALID=0; UV_GPU_VALID=0; UV_CCI_VALID=0
   UV_READY_TIMEOUT=300
@@ -394,35 +577,68 @@ uv_wait_for_start() {
 }
 uv_on_signal() {
   trap '' HUP INT TERM
+  if [ "${UV_LOG_ROTATING:-0}" = 1 ]; then
+    UV_PENDING_SIGNAL=$1
+    return 0
+  fi
+  UV_SIGNAL_EXIT=$((128 + $1))
   uv_log ERROR "INTERRUPTED signal=$1"
-  if [ "$UV_TXN_ACTIVE" = 1 ]; then uv_restore_group || :; fi
-  uv_flush_log || :
-  uv_release_lock || :
+  if [ "${UV_TXN_ACTIVE:-0}" = 1 ]; then uv_restore_group || :; fi
+  uv_log INFO "RUN_RESULT exit=$UV_SIGNAL_EXIT"
+  if ! uv_release_lock; then
+    UV_SIGNAL_EXIT=1
+    printf '%s\n' 'LOCK_RELEASE_FAILED' >&2
+    if [ "$UV_LOG_FILE_ENABLED" = 1 ]; then uv_log ERROR 'LOCK_RELEASE_FAILED'; fi
+  fi
+  if [ "$UV_LOG_FAILED" != 0 ]; then UV_SIGNAL_EXIT=1; fi
+  uv_log INFO "FINAL_EXIT=$UV_SIGNAL_EXIT signal=$1"
+  if [ "$UV_LOG_FAILED" != 0 ]; then
+    UV_SIGNAL_EXIT=1
+    printf '%s\n' 'FINAL_EXIT=1 reason=LOG_UNAVAILABLE; check standard error' >&2
+  fi
+  if [ "$UV_LOG_FD_OPEN" = 1 ]; then exec 9>&-; UV_LOG_FD_OPEN=0; fi
   trap - EXIT
-  exit "$((128 + $1))"
+  exit "$UV_SIGNAL_EXIT"
 }
 uv_finish() {
   UV_FINISH_RC=$1
-  uv_log INFO "COMPLETE exit=$UV_FINISH_RC"
-  if ! uv_flush_log || [ "$UV_LOG_LOST" != 0 ]; then
-    printf '%s\n' 'LOG_UNAVAILABLE_OR_INCOMPLETE: /storage/emulated/0/降压日志.log' >&2
+  if [ "$UV_LOG_FAILED" != 0 ]; then UV_FINISH_RC=1; fi
+  uv_log INFO "RUN_RESULT exit=$1"
+  if ! uv_release_lock; then
     UV_FINISH_RC=1
+    printf '%s\n' 'LOCK_RELEASE_FAILED' >&2
+    if [ "$UV_LOG_FILE_ENABLED" = 1 ]; then uv_log ERROR 'FINAL_EXIT=1 reason=LOCK_RELEASE_FAILED'; fi
   fi
-  if ! uv_release_lock; then printf '%s\n' 'LOCK_RELEASE_FAILED' >&2; UV_FINISH_RC=1; fi
+  if [ "$UV_LOG_FAILED" != 0 ]; then UV_FINISH_RC=1; fi
+  uv_log INFO "FINAL_EXIT=$UV_FINISH_RC"
+  if [ "$UV_LOG_FAILED" != 0 ]; then
+    UV_FINISH_RC=1
+    printf '%s\n' 'FINAL_EXIT=1 reason=LOG_UNAVAILABLE; check standard error' >&2
+  fi
+  if [ "$UV_LOG_FD_OPEN" = 1 ]; then exec 9>&-; UV_LOG_FD_OPEN=0; fi
   trap - EXIT HUP INT TERM
   return "$UV_FINISH_RC"
 }
 uv_main() {
   uv_init "$1" || return 1
-  UV_STARTED=$(uv_now_seconds) || return 1
-  uv_number "$UV_STARTED" || return 1
+  UV_STARTED=$(uv_now_seconds) || { printf '%s\n' 'CLOCK_UNAVAILABLE before lock acquisition' >&2; return 1; }
+  uv_number "$UV_STARTED" || { printf '%s\n' 'INVALID_CLOCK before lock acquisition' >&2; return 1; }
   UV_STARTED=$UV_NUMBER
-  if ! uv_acquire_lock; then uv_log ERROR 'LOCKED: another instance or stale lock in this boot'; uv_flush_log || :; return 1; fi
+  if ! uv_acquire_lock; then printf '%s\n' 'LOCKED: another instance, stale lock, or unsafe lock state' >&2; return 1; fi
   trap 'uv_release_lock || :' EXIT
   trap 'uv_on_signal 1' HUP
   trap 'uv_on_signal 2' INT
   trap 'uv_on_signal 15' TERM
-  uv_log INFO 'G90T_OPP_Undervolt v1.0.0 service started; no legacy DEX'
+  UV_LOG_ROTATING=1
+  if uv_rotate_logs; then
+    UV_LOG_FILE_ENABLED=1
+  else
+    UV_LOG_FAILED=1
+    printf '%s\n' 'LOG_ROTATION_FAILED: existing log preserved; continuing without file logging' >&2
+  fi
+  UV_LOG_ROTATING=0
+  uv_log INFO 'G90T_OPP_Undervolt v1.7.0 service started; no legacy DEX'
+  if [ -n "$UV_PENDING_SIGNAL" ]; then UV_PENDING_SIGNAL_EXIT=$UV_PENDING_SIGNAL; UV_PENDING_SIGNAL=; uv_on_signal "$UV_PENDING_SIGNAL_EXIT"; fi
   uv_load_delay "$UV_MODDIR/module.conf"
   if [ -n "$UV_DELAY_WARNING" ]; then uv_log WARN "INVALID_DELAY $UV_DELAY_WARNING"; fi
   UV_RESULT=0
@@ -442,8 +658,13 @@ uv_main() {
   UV_WAIT_RC=$?
   if [ "$UV_WAIT_RC" != 0 ]; then uv_finish "$UV_WAIT_RC"; return "$?"; fi
   # Logging errors are reported, but do not add a new voltage-apply gate.
-  if ! uv_flush_log || [ "$UV_LOG_LOST" != 0 ]; then
+  if [ "$UV_LOG_FAILED" != 0 ]; then
     printf '%s\n' 'LOG_UNAVAILABLE: continuing configured OPP writes; final status will report logging errors' >&2
+  fi
+  if [ "$UV_GPU_VALID" = 1 ]; then uv_apply_group gpu || UV_RESULT=1; fi
+  if [ "$UV_RECOVERY_FAILED" = 1 ]; then
+    uv_log ERROR 'ABORT_REMAINING_GROUPS: recovery incomplete'
+    uv_finish 1; return "$?"
   fi
   if [ "$UV_CPU_VALID" = 1 ]; then uv_apply_group cpu || UV_RESULT=1; fi
   if [ "$UV_RECOVERY_FAILED" = 1 ]; then
@@ -451,11 +672,6 @@ uv_main() {
     uv_finish 1; return "$?"
   fi
   if [ "$UV_CCI_VALID" = 1 ]; then uv_apply_group cci || UV_RESULT=1; fi
-  if [ "$UV_RECOVERY_FAILED" = 1 ]; then
-    uv_log ERROR 'ABORT_REMAINING_GROUPS: recovery incomplete'
-    uv_finish 1; return "$?"
-  fi
-  if [ "$UV_GPU_VALID" = 1 ]; then uv_apply_group gpu || UV_RESULT=1; fi
   uv_finish "$UV_RESULT"
   return "$?"
 }

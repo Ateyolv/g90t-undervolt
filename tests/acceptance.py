@@ -50,7 +50,7 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(m.clock, 60); self.assertEqual(m.writes, [])
         for role in ALL_ROLES: self.assertEqual(m.state[role]['margins'], [0] * 16)
         self.assertIn('APPLIED group=cci ', m.log)
-        self.assertIn('G90T_OPP_Undervolt v1.0.0 service started', m.log)
+        self.assertIn('G90T_OPP_Undervolt v1.7.0 service started', m.log)
 
     def test_all48_independent_absolute_targets_and_global0(self):
         m = self.mock(offsets=OFFSETS); self.targets(m); self.run_case(m)
@@ -69,11 +69,87 @@ class Acceptance(unittest.TestCase):
                 self.assertTrue(any(e['role'] == role and e['kind'] == 'offset' and e['value'] == '0'
                                     and e['seq'] < first_margin for e in m.writes))
 
-    def test_repeat_is_idempotent_and_logs_append(self):
+    def test_default_configs_apply_gpu_cpu_cci_and_each_opp_descending(self):
+        initial_margins = {**MARGINS, 'CCI': [-10] * 16}
+        initial_offsets = {**OFFSETS, 'CCI': -7}
+        m = self.mock(offsets=initial_offsets, margins=initial_margins)
+        for file in ('cpu.conf', 'gpu.conf', 'module.conf'):
+            (m.module / file).write_bytes((ROOT / 'module' / file).read_bytes())
+        self.run_case(m)
+        margin_writes = [e for e in m.writes if e['kind'] == 'margin']
+        expected = [('GPU', i) for i in range(15, -1, -1)]
+        expected += [('B', i) for i in range(15, -1, -1)]
+        expected += [('L', i) for i in range(15, -1, -1)]
+        expected += [('CCI', i) for i in range(15, -1, -1)]
+        self.assertEqual([(e['role'], e['index']) for e in margin_writes], expected)
+        self.assertEqual(m.clock, 60)
+
+    def test_missing_gpu_interface_waits_once_then_applies_when_available(self):
+        path = node('GPU', 'offset')
+        m = self.mock(offsets=OFFSETS, margins=MARGINS, present_at={path: 43})
+        self.targets(m)
+        self.run_case(m)
+        self.assertEqual(m.clock, 45)
+        self.assert_targets(m)
+        self.assertIn('INTERFACES_READY group=gpu retry_elapsed=25', m.log)
+        first_write = min(e['seq'] for e in m.writes)
+        first_probe = next(e['seq'] for e in m.events if e['op'] == 'readable' and e['path'] == path)
+        self.assertLess(first_probe, first_write)
+
+    def test_missing_interface_still_missing_after_single_retry_never_writes_that_group(self):
+        m = self.mock(offsets=OFFSETS, margins=MARGINS)
+        self.targets(m)
+        m.missing.add(node('GPU', 'offset'))
+        self.run_case(m, False)
+        self.assertEqual(m.clock, 45)
+        self.assert_original(m, ('GPU',))
+        self.assert_targets(m, ('B', 'L'))
+        self.assertTrue(any(e['role'] == 'B' and e['kind'] == 'margin' for e in m.writes))
+        self.assertIn('INTERFACE_MISSING group=gpu after one 25-second retry', m.log)
+        self.assertIn('SNAPSHOT_FAILED group=gpu', m.log)
+
+    def test_only_one_interface_retry_is_shared_across_groups(self):
+        m = self.mock(offsets=OFFSETS, margins=MARGINS)
+        self.targets(m)
+        for role, kind in (('GPU', 'offset'), ('B', 'margin'), ('CCI', 'offset')):
+            m.missing.add(node(role, kind))
+        self.run_case(m, False)
+        self.assertEqual(m.clock, 45)
+        self.assertEqual(m.log.count('delaying=25 seconds once'), 1)
+        self.assertFalse([e for e in m.writes if e.get('role') in ('GPU', 'B', 'L', 'CCI')])
+
+    def test_interface_wait_stops_when_module_disabled(self):
+        m = self.mock(offsets=OFFSETS, margins=MARGINS, disable_at=27)
+        self.targets(m)
+        m.missing.add(node('GPU', 'offset'))
+        self.run_case(m, False)
+        self.assertEqual(m.clock, 27)
+        self.assertEqual(m.writes, [])
+        self.assertIn('DISABLED during interface wait group=gpu', m.log)
+
+    def test_interface_that_appears_after_25_seconds_is_not_retried(self):
+        path = node('GPU', 'offset')
+        m = self.mock(offsets=OFFSETS, margins=MARGINS, present_at={path: 46})
+        self.targets(m)
+        self.run_case(m, False)
+        self.assertEqual(m.clock, 45)
+        self.assert_original(m, ('GPU',))
+        self.assertIn('INTERFACE_MISSING group=gpu after one 25-second retry', m.log)
+        gpu_writes = [e for e in m.writes if e.get('role') == 'GPU']
+        self.assertEqual(gpu_writes, [])
+
+    def test_repeat_is_idempotent_and_rotates_one_previous_log(self):
         m = self.mock(offsets=OFFSETS, margins=MARGINS); self.targets(m); self.run_case(m)
-        old = len(m.writes); log = m.log; self.run_case(m)
+        old = len(m.writes); first_log = m.log
+        self.run_case(m)
+        second_log = m.log
         self.assertEqual(len(m.writes), old); self.assert_targets(m)
-        self.assertTrue(m.log.startswith(log)); self.assertEqual(m.log.count('COMPLETE exit=0'), 2)
+        self.assertEqual(m.backup_log, first_log)
+        self.assertEqual(second_log.count('FINAL_EXIT=0'), 1)
+        self.assertIn('service started; no legacy DEX', second_log)
+        self.run_case(m)
+        self.assertEqual(m.backup_log, second_log)
+        self.assertEqual(m.log.count('FINAL_EXIT=0'), 1)
 
     def test_bom_crlf_spaces_comments_no_final_newline(self):
         m = self.mock(module_name='module directory with spaces'); self.targets(m)
@@ -87,19 +163,65 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(m.clock, 20); self.assertFalse(any(e['op'] == 'ready' for e in m.events))
         self.assertEqual(m.writes[0]['time'], 20)
 
-    def test_log_failure_reports_but_does_not_gate_writes(self):
+    def test_log_failure_reports_once_disables_file_logging_but_does_not_gate_writes(self):
         m = self.mock(log_fail=True); self.targets(m); r = self.run_case(m, False)
-        self.assert_targets(m); self.assertIn('LOG_UNAVAILABLE', r.stderr)
-
-    def test_transient_log_failure_buffers_and_flushes(self):
-        m = self.mock(log_fail_count=1); self.targets(m); self.run_case(m)
-        self.assertEqual(m.log.count('service started; no legacy DEX'), 1)
         self.assert_targets(m)
+        self.assertIn('LOG_UNAVAILABLE', r.stderr)
+        self.assertEqual(m.log, '')
 
-    def test_empty_cpu_config_is_no_op(self):
-        m = self.mock(offsets=OFFSETS, margins=MARGINS); self.targets(m)
-        (m.module / 'cpu.conf').write_text('# intentionally no CPU settings\n')
-        self.run_case(m); self.assert_original(m, ('B', 'L')); self.assert_targets(m, ('GPU',))
+    def test_first_log_write_failure_is_not_buffered_or_retried(self):
+        m = self.mock(log_fail_count=1); self.targets(m); r = self.run_case(m, False)
+        self.assert_targets(m)
+        self.assertIn('LOG_UNAVAILABLE', r.stderr)
+        self.assertNotIn('service started; no legacy DEX', m.log)
+        self.assertNotIn('FINAL_EXIT=', m.log)
+
+    def test_rotation_failure_preserves_old_log_and_continues_without_file_log(self):
+        m = self.mock(rotate_fail=True); self.targets(m)
+        m.log_path.write_text('preserve this prior log\n')
+        m.backup_path.write_text('preserve existing backup\n')
+        r = self.run_case(m, False)
+        self.assertEqual(m.log, 'preserve this prior log\n')
+        self.assertEqual(m.backup_log, 'preserve existing backup\n')
+        self.assert_targets(m)
+        self.assertIn('LOG_ROTATION_FAILED', r.stderr)
+
+    def test_lock_release_failure_is_reported_in_final_status(self):
+        m = self.mock(release_fail=True); self.targets(m)
+        r = m.run()
+        self.assertEqual(r.returncode, 1)
+        self.assertTrue(m.locked)
+        self.assertIn('LOCK_RELEASE_FAILED', r.stderr)
+        self.assertIn('RUN_RESULT exit=0', m.log)
+        self.assertIn('FINAL_EXIT=1', m.log)
+
+    def test_signal_exit_writes_terminal_status_and_returns_signal_code(self):
+        m = self.mock(signal_at=(3, 15)); self.targets(m)
+        r = m.run()
+        self.assertEqual(r.returncode, 143, r.stderr)
+        self.assertIn('INTERRUPTED signal=15', m.log)
+        self.assertIn('FINAL_EXIT=143 signal=15', m.log)
+
+    def test_signal_during_transaction_attempts_rollback_before_exit(self):
+        m = self.mock(offsets=OFFSETS, margins=MARGINS,
+                      signal_write=('GPU', 'margin', 15, 15)); self.targets(m)
+        r = m.run()
+        self.assertEqual(r.returncode, 143, r.stderr)
+        self.assert_original(m, ('GPU',))
+        self.assertIn('INTERRUPTED signal=15', m.log)
+        self.assertIn('ROLLED_BACK group=gpu', m.log)
+        self.assertIn('FINAL_EXIT=143 signal=15', m.log)
+        self.assertFalse(any(e.get('role') in ('B', 'L', 'CCI') for e in m.writes))
+
+    def test_signal_during_log_rotation_is_deferred_until_state_is_consistent(self):
+        m = self.mock(signal_rotate=True); self.targets(m)
+        r = m.run()
+        self.assertEqual(r.returncode, 143, r.stderr)
+        self.assertIn('INTERRUPTED signal=15', r.stderr)
+        self.assertIn('FINAL_EXIT=143 signal=15', r.stderr)
+        self.assertIn('G90T_OPP_Undervolt v1.7.0 service started', m.log)
+        self.assertNotIn('START_DELAY=', m.log)
+        self.assertFalse(m.locked)
 
     def test_busy_lock_never_writes(self):
         m = self.mock(lock_busy=True); self.targets(m); self.run_case(m, False)
@@ -115,8 +237,9 @@ class Acceptance(unittest.TestCase):
             {'op':'write','role':'B','kind':'margin','index':0,'value':'setopp 0 -7','mode':'fail'}])
         self.targets(m); self.run_case(m, False)
         self.assertIn('ROLLBACK_INCOMPLETE', m.log)
-        self.assertFalse(any(e.get('role') == 'GPU' for e in m.events))
+        self.assertFalse(any(e.get('role') == 'CCI' for e in m.events))
         self.assertEqual(m.state['B']['offset'], 0); self.assertEqual(m.state['L']['offset'], 0)
+        self.assert_targets(m, ('GPU',))
 
 
 def register(name, fn):

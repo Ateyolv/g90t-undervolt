@@ -1,24 +1,24 @@
-G90T降压 1.0.0：真实软件验收记录
-UTC: 2026-11-30T08:43:12.061599+00:00
+G90T降压 1.7.0：真实软件验收记录
+UTC: 2026-12-03T10:57:19.013855+00:00
 Python: 3.12.15
 Platform: Linux-4.14.356-openela-rc1-PooWeR-aarch64-with-glibc2.39
 Scope: temporary simulated EEM nodes and installer helpers only.
 No module installation, reboot, hardware voltage writes, or stability testing.
 
 PASS Python syntax: 6 source files
-PASS 1.0.0 metadata, shared VPROC2 comments, ID paths, and 64 enabled zero defaults with CCI in cpu.conf
-$ sh -n /root/workspace/g90t-undervolt/module/service.sh
+PASS 1.7.0 metadata, interface retry, descending OPP defaults, GPU→CPU→CCI order, shared VPROC2 comments and 64 enabled zero defaults
+$ sh -n /root/workspace/g90t-undervolt-v1.7.0/module/service.sh
 
-EXIT 0; elapsed 0.004s
-$ sh -n /root/workspace/g90t-undervolt/module/lib/uv.sh
+EXIT 0; elapsed 0.010s
+$ sh -n /root/workspace/g90t-undervolt-v1.7.0/module/lib/uv.sh
 
-EXIT 0; elapsed 0.005s
-$ sh -n /root/workspace/g90t-undervolt/module/customize.sh
+EXIT 0; elapsed 0.010s
+$ sh -n /root/workspace/g90t-undervolt-v1.7.0/module/customize.sh
 
-EXIT 0; elapsed 0.004s
-$ sh -n /root/workspace/g90t-undervolt/module/META-INF/com/google/android/update-binary
+EXIT 0; elapsed 0.008s
+$ sh -n /root/workspace/g90t-undervolt-v1.7.0/module/META-INF/com/google/android/update-binary
 
-EXIT 0; elapsed 0.004s
+EXIT 0; elapsed 0.008s
 PASS Shell syntax: 4 production scripts
 $ /usr/local/bin/python3 tests/acceptance.py
 PASS all48_independent_absolute_targets_and_global0
@@ -38,6 +38,7 @@ PASS cpu_offset_corrupt_restored
 PASS cpu_offset_fail_restored
 PASS cpu_offset_missing_no_partial_write
 PASS cpu_offset_silent_restored
+PASS default_configs_apply_gpu_cpu_cci_and_each_opp_descending
 PASS delay_20
 PASS delay_240
 PASS delay_60
@@ -55,7 +56,7 @@ PASS delay_fallback_unknown
 PASS disable_during_delay
 PASS dynamic_20_opps_partial_nonpositive_targets
 PASS dynamic_8_opps_partial_nonpositive_targets
-PASS empty_cpu_config_is_no_op
+PASS first_log_write_failure_is_not_buffered_or_retried
 PASS gpu_invalid_duplicate_isolated
 PASS gpu_invalid_fraction_isolated
 PASS gpu_invalid_injection_isolated
@@ -71,18 +72,27 @@ PASS gpu_offset_fail_restored
 PASS gpu_offset_missing_no_partial_write
 PASS gpu_offset_silent_restored
 PASS incomplete_cpu_recovery_stops_gpu
-PASS log_failure_reports_but_does_not_gate_writes
+PASS interface_that_appears_after_25_seconds_is_not_retried
+PASS interface_wait_stops_when_module_disabled
+PASS lock_release_failure_is_reported_in_final_status
+PASS log_failure_reports_once_disables_file_logging_but_does_not_gate_writes
+PASS missing_gpu_interface_waits_once_then_applies_when_available
+PASS missing_interface_still_missing_after_single_retry_never_writes_that_group
 PASS no_boot_property_or_extra60_gate
-PASS repeat_is_idempotent_and_logs_append
+PASS only_one_interface_retry_is_shared_across_groups
+PASS repeat_is_idempotent_and_rotates_one_previous_log
+PASS rotation_failure_preserves_old_log_and_continues_without_file_log
 PASS shipped_defaults_zero_delay60
+PASS signal_during_log_rotation_is_deferred_until_state_is_consistent
+PASS signal_during_transaction_attempts_rollback_before_exit
+PASS signal_exit_writes_terminal_status_and_returns_signal_code
 PASS source_is_inert_and_shell_syntax_valid
-PASS transient_log_failure_buffers_and_flushes
 ----------------------------------------------------------------------
-Ran 56 tests in 33.814s
+Ran 66 tests in 64.926s
 
 OK
-TOTAL 56: PASS 56, FAIL 0
-EXIT 0; elapsed 33.961s
+TOTAL 66: PASS 66, FAIL 0
+EXIT 0; elapsed 65.233s
 $ /usr/local/bin/python3 tests/cci_tests.py
 test_all_roles_clamp_positive_targets_without_integer_overflow (__main__.CciAcceptance.test_all_roles_clamp_positive_targets_without_integer_overflow) ... ok
 test_bom_crlf_comments_spaces_canonical_numbers_no_final_newline (__main__.CciAcceptance.test_bom_crlf_comments_spaces_canonical_numbers_no_final_newline) ... ok
@@ -108,16 +118,16 @@ test_offset_and_margin_fail_silent_corrupt_restore_full_snapshot (__main__.CciAc
 test_out_of_range_preflight_performs_no_cci_writes (__main__.CciAcceptance.test_out_of_range_preflight_performs_no_cci_writes) ... ok
 test_plus_fraction_and_expression_are_invalid_in_every_role (__main__.CciAcceptance.test_plus_fraction_and_expression_are_invalid_in_every_role) ... ok
 test_positive_snapshot_margins_and_offsets_restore_without_clamping (__main__.CciAcceptance.test_positive_snapshot_margins_and_offsets_restore_without_clamping) ... ok
-test_repeat_is_idempotent_with_append_only_logs (__main__.CciAcceptance.test_repeat_is_idempotent_with_append_only_logs) ... ok
+test_repeat_is_idempotent_with_one_previous_log_backup (__main__.CciAcceptance.test_repeat_is_idempotent_with_one_previous_log_backup) ... ok
 test_shared_cpu_config_errors_disable_cpu_cci_but_not_gpu (__main__.CciAcceptance.test_shared_cpu_config_errors_disable_cpu_cci_but_not_gpu) ... ok
 test_shipped_cpu_enables_all16_zero_cci_targets (__main__.CciAcceptance.test_shipped_cpu_enables_all16_zero_cci_targets) ... ok
 
 ----------------------------------------------------------------------
-Ran 27 tests in 55.676s
+Ran 27 tests in 75.323s
 
 OK
 TOTAL 27: FAILURES/ERRORS 0
-EXIT 0; elapsed 55.943s
+EXIT 0; elapsed 75.562s
 $ /usr/local/bin/python3 tests/installer_tests.py
 test_capability_without_version_0 (__main__.Bootstrap.test_capability_without_version_0) ... ok
 test_capability_without_version_99999999 (__main__.Bootstrap.test_capability_without_version_99999999) ... ok
@@ -208,32 +218,32 @@ test_unreadable_package_service_sh (__main__.Installation.test_unreadable_packag
 test_upgrade_preserves_only_existing_gpu_config (__main__.Installation.test_upgrade_preserves_only_existing_gpu_config) ... ok
 
 ----------------------------------------------------------------------
-Ran 87 tests in 3.713s
+Ran 87 tests in 2.166s
 
 OK
-EXIT 0; elapsed 4.000s
+EXIT 0; elapsed 2.304s
 PASS Publication: copy/readback, identical reuse, different-file refusal, symlink refusal
 
 Source SHA-256 (excluding generated records and packages):
-8d1b7430ba5ca0e8d23134768625b009127298184c81019936df68b555ed3c20  ANALYSIS.md
-9475d8df40f18050197ce9c6b64364659289aeeb5ba4f2f9155ae11e3fbf7933  README.md
-43290aa5f64301f0af715894cced19d7d6af38b2d13ab26a3ed96ae419cfd3f2  build.py
-5dc5e01ea0922cd763995886c6677a613241ceb2924379b4beb36a565cf9d15e  tests/acceptance.py
-660b4b21e73f6c4347eb0941ce7204b21db0fe462aa7168a1da5b7d25af4c5de  tests/cci_tests.py
-2cd5a02ec7b8b3da4eea38ce2decc591dea538154ae1c8a3b9fed73dde53b102  tests/installer_tests.py
-c8a0f7465e0ad231cecc0fbb5efdb1ee0a038916e93774dff33c98c98817d8e3  tests/mock_nodes.py
-2c28f3817c8b38dc5fddb11f8c2ce74ba57d1c062912ab878f499a5268215998  verify.py
+a521f88130bc7b06ad74e0a753708b03f49f9d32ce849655c5ecb9206e0fd281  ANALYSIS.md
+6dc0feb0d1a70b1ad2c785e5e5e598345521a9d2723550e4edb636007d5ddfb0  README.md
+5b80c072719958dffbcb773edd0cb670eb07f9bcde959cf2f11a65d8e268ab42  build.py
+508dde147e2ae801652e4b5349739fd53fdedd69cb630e9eca6498cbfe16038d  tests/acceptance.py
+aa33413daf26cba7e075af452f60fe73e627d5a20a5ae9e8c7a032049a976f18  tests/cci_tests.py
+1d8a0303f1ca058ea53ce4c58e83aeb79dd6a85cece079d2474e3f8fde596ecf  tests/installer_tests.py
+a5ceca79298ffc74d411145df0efc28c258b118ddaee0516e531a54193961e7e  tests/mock_nodes.py
+7d85cf2a00871902ff34506cc5d08a7ff7c58bd649a2adbf95427615310cc3cb  verify.py
 51af7f241c44dc6c0e7f3ae3ce86be9f9df06161463a356f2a8d6f666ef9599d  module/META-INF/com/google/android/update-binary
 d2b8203193a083e43ad076fde01b9c7821e0aa521e1f8077b8628fb1cdb70c60  module/META-INF/com/google/android/updater-script
-d0e4561f8ee6d0b23c01773cadc70a485c55cb50d6a5dbaae0b8ca1a4f103f3f  module/cpu.conf
-0c83ebe33d283fc8ef9b227bd6966d9b6be040fd92b5ac1d7653f87d40be96f1  module/customize.sh
-23742645e36d88c8a5c7eef244dca9d0f9b942818a28ff538757ff695b96b97c  module/gpu.conf
-41f9ff931cc447bc4709458804ac09b69a051bd9ebb5dc464e9419ecd25c6143  module/lib/uv.sh
-f18855b86972ebfd6c2eb400b48af9c14770fbd3ae37f9777fd7dc4df1620ed3  module/module.conf
-8b53e94366952f9c1d8abcfad7cc116c146c7903643231a0abc1914e02679925  module/module.prop
+499d33cd080e156ec03935fbb57765ee81ca22dc547f0b36cbaf006f396798c4  module/cpu.conf
+4c2a3074627ac7c1412e68a4b9c76c619e4fab757be8f2e472a8066ccada9e4c  module/customize.sh
+2b7a8375d3f37c26fb0f14ef15b10b3d917b96d9e061481c5774706196fe133b  module/gpu.conf
+b81ea2c6cd72c9e94ba9d92a0c45300fb2913f7661a7d9b8576e3a8410cc6b7f  module/lib/uv.sh
+f7ca01054d058fa828834b8751e3b12d79f52e74bf8ae80c32e883ed7c70dbb0  module/module.conf
+f7b532d248c337fb237d277a7011427d4a5e8b259d5629de0b9435773f42d9ef  module/module.prop
 a7b5dc8c09151e2d3edb6e6cdd8e59e94814638717c114e71787cb34975561fa  module/service.sh
 
 RESULT: PASS (code and simulated installation)
 Final ZIP CRC, exact members, file modes, embedded checksums, external manifest
 and reproducible builds are checked after this record is packaged.
-Archive SHA-256 values are in the accompanying manifest and G90T_OPP_Undervolt-v1.0.0-SHA256SUMS.txt.
+Archive SHA-256 values are in the accompanying manifest and G90T_OPP_Undervolt-v1.7.0-SHA256SUMS.txt.

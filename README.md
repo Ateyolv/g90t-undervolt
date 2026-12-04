@@ -1,19 +1,19 @@
-# G90T降压 1.0.0
+# G90T降压 1.7.0
 
-作者：**随风二改**。本项目由「天玑降压 v3.2」修改、重建，原模块作者为「自由电子」。模块 ID 为 `G90T_OPP_Undervolt`，`versionCode=100000`。运行核心用可读 shell 重写，不再执行原混淆 DEX。
+作者：**随风二改**。本项目由「天玑降压 v3.2」修改、重建，原模块作者为「自由电子」。模块 ID 为 `G90T_OPP_Undervolt`，`versionCode=107000`。运行核心用可读 shell 重写，不再执行原混淆 DEX。
 
-## 1.0.0 变更
+## 1.7.0 变更
 
-- 增加 CCI 逐 OPP 调整，将 `CCI_OPP_*` 合并到 `cpu.conf`，不再单独使用 `cup.conf`。
-- CCI 默认启用：B、L、CCI、GPU 各提供 0–15 共 16 条活动配置，所有 64 项默认值均为 0。
-- OPP 值只填写 **0 或负整数**；运行时识别到正整数，一律按 0 应用。此规则不影响启动延时，也不修改回滚所需的原始快照。
-- CPU、CCI、GPU 按顺序独立执行快照、应用、回读与失败恢复。
+- 应用每个非空组前检查其所需接口；发现接口缺失时延迟 25 秒后只重试一次。重试仍失败则该组不写入；同一次服务运行的等待总计最多一次。
+- 默认配置文件按 OPP 15→0 排列；运行时也按 OPP 数字从大到小应用。
+- 应用顺序调整为 **GPU → CPU（大核与小核）→ CCI**；每组仍独立快照、回读和失败恢复。
+- 版本基于 1.0.0 源码，保留 CCI 默认启用、全部 64 个逐 OPP 默认值为 0 的既有行为。
 
 **小核与 CCI 共用 VPROC2 电轨，实际电压由 VPROC2 决定，并非两个独立供电电压。** 分别设置它们的 OPP margin 不代表能分别得到两个物理电压。公开 MT6785 平台源码将 `MT_CPU_DVFS_LL` 和 `MT_CPU_DVFS_CCI` 都映射到 `CPU_DVFS_VPROC2`（配套 VSRAM2）；参考 [MiCode MT6785 平台实现](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/begonia-p-oss/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_platform.c)。源码依据不代表已验证当前 ROM 的节点或实际电压。
 
 ## 安装与文件位置
 
-从 [1.0.0 发行页](https://github.com/Ateyolv/g90t-undervolt/releases/tag/v1.0.0) 下载 `G90T_OPP_Undervolt-v1.0.0-module.zip`。`-source.zip` 和 GitHub 自动生成的 Source code 压缩包用于查看源码，不能直接安装为模块。
+本地安装包为 `dist/v1.7.0/G90T_OPP_Undervolt-v1.7.0-module.zip`。`-source.zip` 和 GitHub 自动生成的 Source code 压缩包用于查看源码，不能直接安装为模块。`build.py --publish` 只复制到本机下载目录 `DSH-Go`，不会上传 GitHub。
 
 这是 Magisk 格式模块 ZIP，使用安装环境提供的 `install_module`，没有额外数字版本检查。其他管理器的独立安装流程未实测。安装后重启。
 
@@ -71,31 +71,32 @@ CCI 默认启用；将 `cpu.conf` 内全部 `CCI_OPP_*` 行加上 `#` 注释即�
 START_DELAY=60
 ```
 
-范围 20–240 秒，默认 60 秒。缺省、非整数、越界或歧义配置回退 60 秒并写日志。从服务入口计时，只等待一次；不额外等待 `sys.boot_completed`，不叠加原 DEX 固定延时。OPP 正整数归零规则不适用于 `START_DELAY`。
+范围 20–240 秒，默认 60 秒。缺省、非整数、越界或歧义配置回退 60 秒并写日志。从服务入口计时，只等待一次；不额外等待 `sys.boot_completed`，不叠加原 DEX 固定延时。完成此启动延时后，应用每个非空组前检查所需接口；接口缺失时最多额外等待 25 秒并重试一次，这个接口重试在整次服务运行中共享，最多发生一次。若重试后接口仍缺失，该组不写入；其他组仍按顺序独立处理。OPP 正整数归零规则不适用于 `START_DELAY`。
 
 ## 日志和错误处理
 
-日志追加到 `/storage/emulated/0/降压日志.log`。启动初期无法写入时先在内存缓冲并重试；日志错误报告至标准错误且反映在退出状态，不增加调压门禁。
+每次服务开始时，日志文件 `/storage/emulated/0/降压日志.log` 轮换到 `/storage/emulated/0/降压日志.log.1`；较旧的 `.1` 会被新备份替换。轮换成功后，本次运行的日志逐条追加到新文件，不保留内存缓存；单条文件写入失败后停止写文件，继续向标准错误报告，不重试该条或缓存后续日志。轮换失败时保留现有日志，关闭文件日志并继续调压；日志故障不增加调压门禁，但最终退出状态为非零。日志文件和备份尽量设置为仅所有者可读写（0600）；它们位于共享存储，不应视为安全的秘密存储。
 
 - `APPLIED`：该组配置的软件回读通过。
 - `INVALID_CPU_CONFIG` / `INVALID_GPU_CONFIG`：配置无效；CPU 配置同时控制 CCI。
 - `SKIPPED_EMPTY`：该组没有活动配置，不访问该组节点。
-- `SNAPSHOT_FAILED` / `OPP_NOT_IN_DRIVER`：预检失败，该组不写入。
+- `SNAPSHOT_FAILED` / `OPP_NOT_IN_DRIVER`：快照或 OPP 预检失败，该组不写入。
+- `INTERFACE_MISSING` / `INTERFACES_READY`：接口缺失后的单次 25 秒等待及复检结果。
 - `ROLLED_BACK`：失败后原 margin 和 offset 已恢复并回读确认。
 - `ROLLBACK_INCOMPLETE`：恢复未确认，停止后续组调整。
 
-应用顺序为 **CPU → CCI → GPU**。CPU 大小核为一组，CCI、GPU 各一组；每组先快照原 margin/offset、清零 offset、应用所配 OPP、再回读。普通失败且完整恢复后继续后续组；恢复不完整则停止。回滚保留原始正负值，不受配置正整数归零规则影响。CCI 不增加额外小核冲突门禁。
+应用顺序为 **GPU → CPU → CCI**。CPU 大小核为一组，先处理大核 B、再处理小核 L；CCI、GPU 各为一组。每组按 OPP15→OPP0 写入，先检查接口，再快照原 margin/offset、清零 offset、应用所配 OPP、再回读。普通失败且完整恢复后继续后续组；恢复不完整则停止尚未执行的组。回滚保留原始正负值，不受配置正整数归零规则影响。CCI 不增加额外小核冲突门禁。
 
-没有常驻抢写循环。启动等待和应用期间识别模块 `disable` / `remove` 标记。停用或卸载后重启，由内核重新初始化参数，日志不自动删除。回滚仅为尽力恢复，断电、SIGKILL、内核卡死或第三方并发写入时无法保证完成。
+没有常驻抢写循环。启动等待和应用期间识别模块 `disable` / `remove` 标记。收到 HUP/INT/TERM 时记录中断并尽力回滚正在执行的事务，再写明最终退出状态；断电、SIGKILL、内核卡死或第三方并发写入时仍无法保证完成。停用或卸载后重启，由内核重新初始化参数；每次开始运行前只保留本次日志和一份 `.1` 备份，不会自动清除这两份文件。锁记录进程 PID 与 `/proc` 启动标记；若确认所有者已退出才尝试回收陈旧锁。
 
 ## 源码与验收
 
 源码包包含运行脚本、配置、测试、打包工具、原包分析和真实软件验收记录。仅需 Python 标准库及 POSIX shell：
 
 ```sh
-python3 verify.py --output dist/v1.0.0
+python3 verify.py --output dist/v1.7.0
 ```
 
-验收运行原 56 项 CPU/GPU 行为测试、CCI/正数归零测试和安装迁移测试，并检查元数据、64 项默认值、ZIP 成员及权限、CRC、内外 SHA-256、清单和可复现构建。所有节点均为临时模拟，不调用真实 EEM、不安装或重启模块。`build.py --output dist/v1.0.0` 可单独打包；`--publish` 仅复制到下载目录 `DSH-Go`，拒绝覆盖不同内容的文件，不代表上传 GitHub。
+验收运行 66 项行为测试、27 项 CCI/正数归零测试和 87 项安装迁移测试，并检查版本元数据、64 项默认值及其行序、接口单次重试、GPU→CPU→CCI 顺序、ZIP 成员与权限、CRC、内外 SHA-256、清单和可复现构建。所有节点均为临时模拟，不调用真实 EEM、不安装或重启模块。`build.py --output dist/v1.7.0` 可单独打包；`--publish` 仅复制到下载目录 `DSH-Go`，拒绝覆盖不同内容的文件，不代表上传 GitHub。
 
 原 CPU/GPU 接口修改沿用用户提供的参数已验证前提；本次没有新增 CCI 真机节点、物理电压或稳定性验证。软件回读确认的是驱动报告的 margin/offset，不能代替物理电压测量或稳定性测试。

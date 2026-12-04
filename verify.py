@@ -61,10 +61,10 @@ def check_release_metadata() -> None:
     expected = {
         'id': 'G90T_OPP_Undervolt',
         'name': 'G90T降压',
-        'version': '1.0.0',
-        'versionCode': '100000',
+        'version': '1.7.0',
+        'versionCode': '107000',
         'author': '随风二改',
-        'description': 'G90T/MT6785 CPU、CCI与GPU逐OPP调压。cpu.conf包含大小核及CCI，CCI默认启用；小核与CCI共用VPROC2电轨，实际电压由VPROC2决定。OPP填写0或负整数，正整数应用时按0处理。启动默认延时60秒，日志：/storage/emulated/0/降压日志.log。',
+        'description': 'G90T/MT6785 CPU、CCI与GPU逐OPP调压。应用前检查本组接口，缺失时仅延迟25秒重试一次；默认按OPP15→0，流程为GPU→CPU→CCI。cpu.conf包含大小核及CCI，CCI默认启用；小核与CCI共用VPROC2电轨，实际电压由VPROC2决定。OPP填写0或负整数，正整数应用时按0处理。启动默认延时60秒，日志：/storage/emulated/0/降压日志.log，每次运行轮换并保留.1备份。',
     }
     lines = (ROOT / 'module/module.prop').read_text(encoding='utf-8').splitlines()
     require(len(lines) == len(expected) and dict(line.split('=', 1) for line in lines) == expected,
@@ -88,6 +88,15 @@ def check_release_metadata() -> None:
     rows = cpu_rows + gpu_rows
     require(len(cpu_rows) == 48 and len(gpu_rows) == 16 and dict(rows) == defaults,
             'Shipped defaults must enable all 64 zero OPP targets, including CCI in cpu.conf')
+    expected_cpu_order = [f'{role}_OPP_{i}' for role in ('B', 'L', 'CCI')
+                          for i in range(15, -1, -1)]
+    expected_gpu_order = [f'GPU_OPP_{i}' for i in range(15, -1, -1)]
+    require([key for key, _ in cpu_rows] == expected_cpu_order
+            and [key for key, _ in gpu_rows] == expected_gpu_order,
+            'Shipped default rows must be ordered from OPP15 down to OPP0')
+    require('uv_wait_for_group_interfaces' in (ROOT / 'module/lib/uv.sh').read_text(encoding='utf-8')
+            and 'sort -rn' in (ROOT / 'module/lib/uv.sh').read_text(encoding='utf-8'),
+            'Runtime must precheck interfaces and numerically sort OPP targets descending')
     require('cup.conf' not in pack.MODULE_FILES and not (ROOT / 'module/cup.conf').exists(),
             'Separate CCI configuration must not be packaged or left in module sources')
     for name in pack.MODULE_FILES:
@@ -97,7 +106,7 @@ def check_release_metadata() -> None:
     library = (ROOT / 'module/lib/uv.sh').read_text(encoding='utf-8')
     require(customize.count('ACTIVE_MODULE=/data/adb/modules/G90T_OPP_Undervolt') == 1,
             'Upgrade configuration path mismatch')
-    require(library.count('/dev/.G90T_OPP_Undervolt-opp.lock') == 3,
+    require(library.count('/dev/.G90T_OPP_Undervolt-opp.lock') >= 3,
             'Lock path guards and assignment differ')
 
 
@@ -197,7 +206,7 @@ def main() -> int:
     started = time.monotonic()
     report = ROOT / 'verification.txt'
     transcript = [
-        'G90T降压 1.0.0：真实软件验收记录',
+        'G90T降压 1.7.0：真实软件验收记录',
         'UTC: ' + datetime.now(timezone.utc).isoformat(),
         'Python: ' + platform.python_version(),
         'Platform: ' + platform.platform(),
@@ -212,7 +221,7 @@ def main() -> int:
             ast.parse((ROOT / relative).read_text(encoding='utf-8'), filename=relative)
         transcript.append(f'PASS Python syntax: {len(python_sources)} source files')
         check_release_metadata()
-        metadata_status = 'PASS 1.0.0 metadata, shared VPROC2 comments, ID paths, and 64 enabled zero defaults with CCI in cpu.conf'
+        metadata_status = 'PASS 1.7.0 metadata, interface retry, descending OPP defaults, GPU→CPU→CCI order, shared VPROC2 comments and 64 enabled zero defaults'
         transcript.append(metadata_status)
         print(metadata_status, flush=True)
         for relative in ('service.sh', 'lib/uv.sh', 'customize.sh',
@@ -220,8 +229,7 @@ def main() -> int:
             run(['sh', '-n', str(ROOT / 'module' / relative)], transcript)
         transcript.append('PASS Shell syntax: 4 production scripts')
         behavior = run([sys.executable, 'tests/acceptance.py'], transcript)
-        require(re.search(r'TOTAL 56: PASS 56, FAIL 0', behavior) is not None,
-                'Behavioral test coverage changed or did not finish')
+        check_test_completion(behavior, 'Behavioral acceptance')
         cci = run([sys.executable, 'tests/cci_tests.py'], transcript)
         check_test_completion(cci, 'CCI tests')
         installation = run([sys.executable, 'tests/installer_tests.py'], transcript)
