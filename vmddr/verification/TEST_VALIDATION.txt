@@ -1,0 +1,9 @@
+Offline host validation for VMDDR fixed 500 mV / 3-second helper.
+
+- Production software self-test: pass; target selector raw0x00 decodes to nominal500000uV and CRC test vector passes.
+- Mock I2C/clock state machine tests: pass, 47 cases / 2192 assertions.
+- Verified fixed bus/addresses/register, read CRC, bounded raw values 0x00/0x25, and no retry loops in user-space write logic.
+- Launcher POSIX shell syntax: pass; help/self-test/invalid CLI paths do not access device nodes.
+- AArch64 ELF64 static executable; no PT_INTERP.
+
+These are software/mock results only. They do not establish physical voltage, device execution, successful 3-second residence, restoration during a lockup, or memory stability. The operator's reported device outcome is separately qualified in ../docs/DEVICE_RESULT.md.

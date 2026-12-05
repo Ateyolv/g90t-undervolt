@@ -1,0 +1,7 @@
+Build: aarch64 Linux GCC; static ELF64 AArch64, no PT_INTERP.
+Production command: gcc -std=c11 -Wall -Wextra -Werror -O2 -static -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wl,-z,relro,-z,now -o build/mt6360-vmddr-hold500-3s-r1-aarch64 src/observe500.c
+Mock command: gcc -std=c11 -Wall -Wextra -Werror -O2 -Isrc -Wl,--wrap=ioctl -o build/test_observe500 tests/test_observe500.c
+The production binary's --self-test passed (CRC and selector decoding). The mock test suite passed 47 cases / 2192 assertions. Shell syntax check passed.
+No hardware mode, I2C device, or /sys voltage attribute was accessed during build/tests.
+Prebuilt binary SHA256: f7443ede510b17dced25b097c42ca589131f0a206b86898f0796713ac261ebe4
+These software checks do not verify analog output, 500 mV stability, timed restoration during a system hang, or actual device execution. Device reports are recorded separately in DEVICE_RESULT.md.

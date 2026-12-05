@@ -1,0 +1,7 @@
+Repository validation for the standalone `vmddr` branch package.
+
+- Branch base: published `origin/VDRAM2` commit `4cb5e42d6e8dcb97ef408d5a723235c620666519`.
+- `make -C vmddr check`: passed; rebuild matched the committed AArch64 prebuilt binary byte-for-byte.
+- Production self-test: passed. Mock suite: 47 cases / 2192 assertions passed. Launcher syntax: passed.
+- No hardware access occurred during branch build/verification.
+- The operator-reported VMDDR 500 mV hang has no supplied execution log; see `docs/DEVICE_RESULT.md` for evidentiary limits. It is not represented as a completed 3-second experiment.
