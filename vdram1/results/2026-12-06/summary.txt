@@ -1,0 +1,17 @@
+reason=FULL_60S_WINDOW_COMPLETED
+recovery_reason=RESTORE_TRANSFER_COMPLETE_BASELINE_OBSERVED
+exit_code=0 chip_info=0x53 signal=0
+lower_errno=0 restore_errno=0 guard_errno=0 final_errno=0
+initial_raw_1=0xa5
+initial_raw_2=0xa5
+lower_attempted=yes lower_reported_complete=yes
+restore_attempted=yes restore_reported_complete=yes
+target_readback_raw=0xa3
+valid_samples=60 observation_elapsed_ms=60000 full_60s_window=yes
+raw=0xa3 selector_uV=1115000 samples=60
+driver_difference_samples=60 driver_unavailable_samples=0
+last_observed_raw=0xa5
+final_readback_raw=0xa5
+baseline_1125_selector_confirmed=yes
+RESULT=COMPLETED_BASELINE_1125_RAW_CONFIRMED
+Selector settings only, not measured voltage or proof of memory/data stability.

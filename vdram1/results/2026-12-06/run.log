@@ -1,0 +1,78 @@
+Explicit 1125->1115, observe 60s, guarded restore1125; fixed bus5/0x1a/reg0x20; rawa3/a5 only.
+sample=1 elapsed_ms=1000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=2 elapsed_ms=2000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=3 elapsed_ms=3000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=4 elapsed_ms=4000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=5 elapsed_ms=5000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=6 elapsed_ms=6000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=7 elapsed_ms=7001 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=8 elapsed_ms=8000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=9 elapsed_ms=9000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=10 elapsed_ms=10000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=11 elapsed_ms=11000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=12 elapsed_ms=12000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=13 elapsed_ms=13000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=14 elapsed_ms=14000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=15 elapsed_ms=15000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=16 elapsed_ms=16000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=17 elapsed_ms=17001 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=18 elapsed_ms=18001 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=19 elapsed_ms=19001 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=20 elapsed_ms=20001 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=21 elapsed_ms=21000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=22 elapsed_ms=22000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=23 elapsed_ms=23000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=24 elapsed_ms=24000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=25 elapsed_ms=25000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=26 elapsed_ms=26000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=27 elapsed_ms=27000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=28 elapsed_ms=28000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=29 elapsed_ms=29001 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=30 elapsed_ms=30000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=31 elapsed_ms=31001 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=32 elapsed_ms=32001 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=33 elapsed_ms=33000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=34 elapsed_ms=34000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=35 elapsed_ms=35001 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=36 elapsed_ms=36001 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=37 elapsed_ms=37000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=38 elapsed_ms=38000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=39 elapsed_ms=39000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=40 elapsed_ms=40000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=41 elapsed_ms=41000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=42 elapsed_ms=42000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=43 elapsed_ms=43000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=44 elapsed_ms=44000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=45 elapsed_ms=45000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=46 elapsed_ms=46000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=47 elapsed_ms=47000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=48 elapsed_ms=48000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=49 elapsed_ms=49000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=50 elapsed_ms=50000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=51 elapsed_ms=51000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=52 elapsed_ms=52000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=53 elapsed_ms=53000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=54 elapsed_ms=54000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=55 elapsed_ms=55000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=56 elapsed_ms=56000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=57 elapsed_ms=57001 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=58 elapsed_ms=58000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=59 elapsed_ms=59000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+sample=60 elapsed_ms=60000 raw=0xa3 selector_uV=1115000 driver_valid=yes driver_uV=1125000
+reason=FULL_60S_WINDOW_COMPLETED
+recovery_reason=RESTORE_TRANSFER_COMPLETE_BASELINE_OBSERVED
+exit_code=0 chip_info=0x53 signal=0
+lower_errno=0 restore_errno=0 guard_errno=0 final_errno=0
+initial_raw_1=0xa5
+initial_raw_2=0xa5
+lower_attempted=yes lower_reported_complete=yes
+restore_attempted=yes restore_reported_complete=yes
+target_readback_raw=0xa3
+valid_samples=60 observation_elapsed_ms=60000 full_60s_window=yes
+raw=0xa3 selector_uV=1115000 samples=60
+driver_difference_samples=60 driver_unavailable_samples=0
+last_observed_raw=0xa5
+final_readback_raw=0xa5
+baseline_1125_selector_confirmed=yes
+RESULT=COMPLETED_BASELINE_1125_RAW_CONFIRMED
+Selector settings only, not measured voltage or proof of memory/data stability.

@@ -1,0 +1,23 @@
+$ make -C vdram1 check
+exit=0
+make: Entering directory '/root/workspace/g90t-undervolt-vdram1/vdram1'
+mkdir -p build
+gcc -std=c11 -Wall -Wextra -Werror -O2 -static -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wl,-z,relro,-z,now -o build/mt6360-vdram1-hold1115-60s-r1-aarch64 src/observe1115.c
+gcc -std=c11 -Wall -Wextra -Werror -O2 -Isrc -Wl,--wrap=ioctl -o build/test_observe1115 tests/test_observe1115.c
+build/mt6360-vdram1-hold1115-60s-r1-aarch64 --self-test
+SELF_TEST_OK: pure software CRC/encoding; no device access.
+build/test_observe1115
+SELF_TEST_OK: pure software CRC/encoding; no device access.
+OFFLINE_TESTS_PASSED: cases=503 assertions=3534; no /sys, /dev or hardware mode used.
+sh -n scripts/mt6360-vdram1-hold1115-60s-r1.sh
+cmp build/mt6360-vdram1-hold1115-60s-r1-aarch64 bin/mt6360-vdram1-hold1115-60s-r1-aarch64
+make: Leaving directory '/root/workspace/g90t-undervolt-vdram1/vdram1'
+
+CSV_CHECK=60 consecutive samples; raw0xa3/1115000uV all60; driver1125000uV all60; final elapsed60000ms.
+SUMMARY_CHECK=baseline0xa5 restored and confirmed; exit_code0.
+PREBUILT_SHA256=5b178b9440ef585e74cc2bf10163ad7aa5c201dc70498278eade0860c72a739a
+Rebuilt binary is byte-identical to delivered binary (make cmp passed).
+Sources, launcher, prebuilt and three raw result files copied byte-for-byte; source and launcher unchanged.
+Independent audit also reproduced 503 cases / 3534 assertions and same binary hash.
+Coverage limit: mock suite covers transport and observation state machine; full restore-only live entry statically reviewed, not executed.
+No hardware read, observation or restore executed by development/publishing verification.

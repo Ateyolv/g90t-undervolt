@@ -1,0 +1,15 @@
+$ gcc -std=c11 -Wall -Wextra -Werror -O2 -static -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wl,-z,relro,-z,now -o mt6360-vdram1-hold1115-60s-r1-aarch64 observe1115.c
+exit=0
+$ gcc -std=c11 -Wall -Wextra -Werror -O2 -Wl,--wrap=ioctl -o test_observe1115 test_observe1115.c
+exit=0
+$ ./mt6360-vdram1-hold1115-60s-r1-aarch64 --self-test
+exit=0
+SELF_TEST_OK: pure software CRC/encoding; no device access.
+$ ./test_observe1115
+exit=0
+SELF_TEST_OK: pure software CRC/encoding; no device access.
+OFFLINE_TESTS_PASSED: cases=503 assertions=3534; no /sys, /dev or hardware mode used.
+ELF64 AArch64; no PT_INTERP.
+BINARY_BYTES=712936
+BINARY_SHA256=5b178b9440ef585e74cc2bf10163ad7aa5c201dc70498278eade0860c72a739a
+No hardware operation executed.
