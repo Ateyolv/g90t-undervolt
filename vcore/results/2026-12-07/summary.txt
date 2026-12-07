@@ -1,0 +1,15 @@
+status=complete
+duration_target_ms=600000
+sample_interval_target_ms=250
+observed_ms=600050
+total_samples=1764
+vcore1_opp_samples=887
+vcore1_target_selector_samples=886
+opp5_samples=23
+opp6_samples=687
+opp7_samples=149
+opp8_samples=28
+baseline_uv=825000,725000,650000
+target_uv=818750,718750,643750
+restoration_verified=1
+exit_code=0
