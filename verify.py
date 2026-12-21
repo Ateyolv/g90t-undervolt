@@ -37,6 +37,9 @@ def run(command: list[str], transcript: list[str]) -> str:
                            r'\1<elapsed>s', output)
     stable_command = []
     for argument in command:
+        if argument == sys.executable:
+            stable_command.append('python3')
+            continue
         try:
             stable_command.append(str(Path(argument).resolve().relative_to(ROOT)))
         except (ValueError, OSError):
