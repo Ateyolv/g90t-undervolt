@@ -320,20 +320,8 @@ uv_temp_add_role() {
   case " $UV_TEMP_ROLES " in *" $1 "*) return 0 ;; esac
   UV_TEMP_ROLES="${UV_TEMP_ROLES:+$UV_TEMP_ROLES }$1"
 }
-uv_temp_restore() {
-  UV_TEMP_RESTORE_OK=1
-  for UV_TEMP_ROLE in $UV_TEMP_CHANGED; do
-    uv_debug_path "$UV_TEMP_ROLE" || { UV_TEMP_RESTORE_OK=0; continue; }
-    if ! uv_write_node "$UV_DEBUG_NODE" 0; then
-      UV_TEMP_RESTORE_OK=0
-    elif ! uv_temp_read_state "$UV_TEMP_ROLE" || [ "$UV_TEMP_ENABLED" != 1 ]; then
-      UV_TEMP_RESTORE_OK=0
-    fi
-  done
-  [ "$UV_TEMP_RESTORE_OK" = 1 ]
-}
 uv_disable_temperature_compensation() {
-  UV_TEMP_ROLES=; UV_TEMP_CHANGED=; UV_TEMP_FAILED=0
+  UV_TEMP_ROLES=
   [ "$UV_TEMP_OFF_L" = 1 ] && { uv_temp_add_role L; uv_temp_add_role CCI; }
   [ "$UV_TEMP_OFF_B" = 1 ] && { uv_temp_add_role B; uv_temp_add_role B_HI; }
   if [ "$UV_TEMP_OFF_GPU" = 1 ] || [ "$UV_TEMP_LOW_OFF_GPU" = 1 ]; then
@@ -342,28 +330,25 @@ uv_disable_temperature_compensation() {
   [ -n "$UV_TEMP_ROLES" ] || return 0
   uv_log INFO "TEMP_COMP_DISABLE requested roles=$UV_TEMP_ROLES"
   for UV_TEMP_ROLE in $UV_TEMP_ROLES; do
-    if ! uv_temp_read_state "$UV_TEMP_ROLE"; then
-      uv_log ERROR "TEMP_COMP_FAILED role=$UV_TEMP_ROLE state_unavailable"
-      UV_TEMP_FAILED=1; break
-    fi
-    if [ "$UV_TEMP_ENABLED" = 0 ]; then
-      uv_log INFO "TEMP_COMP_ALREADY_DISABLED role=$UV_TEMP_ROLE"
+    if ! uv_debug_path "$UV_TEMP_ROLE"; then
+      uv_log ERROR "TEMP_COMP_WRITE_FAILED role=$UV_TEMP_ROLE path_unavailable"
       continue
     fi
-    uv_debug_path "$UV_TEMP_ROLE" || { UV_TEMP_FAILED=1; break; }
-    if ! uv_write_node "$UV_DEBUG_NODE" 1 || ! uv_temp_read_state "$UV_TEMP_ROLE" || [ "$UV_TEMP_ENABLED" != 0 ]; then
-      uv_log ERROR "TEMP_COMP_FAILED role=$UV_TEMP_ROLE disable_unconfirmed"
-      UV_TEMP_FAILED=1; break
+    if uv_write_node "$UV_DEBUG_NODE" 1; then
+      uv_log INFO "TEMP_COMP_WRITE role=$UV_TEMP_ROLE value=1"
+    else
+      uv_log ERROR "TEMP_COMP_WRITE_FAILED role=$UV_TEMP_ROLE write_error"
     fi
-    UV_TEMP_CHANGED="${UV_TEMP_CHANGED:+$UV_TEMP_CHANGED }$UV_TEMP_ROLE"
-    uv_log INFO "TEMP_COMP_DISABLED role=$UV_TEMP_ROLE"
   done
-  if [ "$UV_TEMP_FAILED" = 1 ]; then
-    if [ -n "$UV_TEMP_CHANGED" ] && ! uv_temp_restore; then
-      uv_log ERROR 'TEMP_COMP_RESTORE_FAILED; reboot to restore EEM state'
+  # One complete confirmation pass after all writes. This is informational and
+  # never blocks the following OPP margin transactions.
+  for UV_TEMP_ROLE in $UV_TEMP_ROLES; do
+    if uv_temp_read_state "$UV_TEMP_ROLE" && [ "$UV_TEMP_ENABLED" = 0 ]; then
+      uv_log INFO "TEMP_COMP_CONFIRMED role=$UV_TEMP_ROLE disabled=1"
+    else
+      uv_log ERROR "TEMP_COMP_UNCONFIRMED role=$UV_TEMP_ROLE"
     fi
-    return 1
-  fi
+  done
   return 0
 }
 # Read the actual driver table; its OPP count is not hard-coded.
@@ -620,7 +605,7 @@ uv_init() {
   UV_CPU_PROFILE=; UV_GPU_PROFILE=
   UV_CPU_VALID=0; UV_GPU_VALID=0
   UV_TEMP_OFF_L=0; UV_TEMP_OFF_B=0; UV_TEMP_OFF_GPU=0; UV_TEMP_LOW_OFF_GPU=0
-  UV_TEMP_ROLES=; UV_TEMP_CHANGED=; UV_TEMP_FAILED=0
+  UV_TEMP_ROLES=
   return 0
 }
 uv_wait_for_start() {
@@ -732,11 +717,7 @@ uv_main() {
   else
     uv_log INFO 'NO_TARGETS startup delay skipped'
   fi
-  if ! uv_disable_temperature_compensation; then
-    UV_RESULT=1
-    uv_finish "$UV_RESULT"
-    return "$?"
-  fi
+  uv_disable_temperature_compensation
   for UV_NEXT_GROUP in gpu cpu_b cpu_l cci; do
     case "$UV_NEXT_GROUP" in
       gpu) [ "$UV_GPU_VALID" = 1 ] || continue ;;

@@ -93,15 +93,16 @@ class Acceptance(unittest.TestCase):
         first_margin = min(e['seq'] for e in m.writes if e.get('kind') == 'margin')
         self.assertTrue(all(e['seq'] < first_margin for e in debug_writes))
         self.assertTrue(all(m.debug_state[role] == 0 for role in ('L', 'CCI', 'B', 'B_HI', 'GPU', 'GPU_HI')))
-        self.assertIn('TEMP_COMP_DISABLED role=GPU', m.log)
+        self.assertIn('TEMP_COMP_CONFIRMED role=GPU disabled=1', m.log)
 
-    def test_temperature_switch_failure_blocks_margin_writes(self):
+    def test_temperature_switch_failure_is_logged_but_margin_writes_continue(self):
         m = self.mock(); self.targets(m)
         m.missing.add(debug_node('GPU'))
         (m.module / 'module.conf').write_text('START_DELAY=20\nEXTRA_TEMP_OFF_GPU=1\n')
-        self.run_case(m, False)
-        self.assertFalse(m.writes)
-        self.assertIn('TEMP_COMP_FAILED role=GPU', m.log)
+        self.run_case(m)
+        self.assertTrue([e for e in m.writes if e.get('kind') == 'margin'])
+        self.assertIn('TEMP_COMP_WRITE_FAILED role=GPU', m.log)
+        self.assertIn('TEMP_COMP_UNCONFIRMED role=GPU', m.log)
 
     def test_missing_gpu_interface_waits_once_then_applies_when_available(self):
         path = node('GPU', 'margin')

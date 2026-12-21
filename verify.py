@@ -112,8 +112,8 @@ def check_release_metadata() -> None:
     require('uv_wait_for_group_interfaces' in library_text and 'sort -rn' in library_text,
             'Runtime must precheck interfaces and numerically sort OPP targets descending')
     require('uv_disable_temperature_compensation' in library_text
-            and 'TEMP_COMP_FAILED' in library_text,
-            'Runtime must disable requested temperature compensation before OPP writes')
+            and 'TEMP_COMP_UNCONFIRMED' in library_text,
+            'Runtime must log temperature compensation confirmation without gating OPP writes')
     require('eem_offset' not in library_text and 'uv_read_offset' not in library_text
             and 'uv_set_offset' not in library_text,
             'Runtime must not access or modify global eem_offset')

@@ -1,8 +1,8 @@
-# G90T降压 1.8.3
+# G90T降压 1.8.4
 
-作者：**随风二改**。本项目由「天玑降压 v3.2」修改、重建，原模块作者为「自由电子」。模块 ID 为 `G90T_OPP_Undervolt`，`versionCode=108003`。运行核心用可读 shell 重写，不再执行原混淆 DEX。
+作者：**随风二改**。本项目由「天玑降压 v3.2」修改、重建，原模块作者为「自由电子」。模块 ID 为 `G90T_OPP_Undervolt`，`versionCode=108004`。运行核心用可读 shell 重写，不再执行原混淆 DEX。
 
-## 1.8.3 配置变化
+## 1.8.4 配置变化
 
 - GPU、大核 B、小核 L、CCI 现在是四个独立事务组，执行顺序为 GPU→CPU_B→CPU_L→CCI。
 - 每组只读取一次初始 margin 表，按 OPP15→OPP0 写入后再读取一次完整表确认。单个 OPP 写入不再重复触发整表读取。
@@ -10,7 +10,7 @@
 - 打包版本号从 `module/module.prop` 自动读取，GitHub Actions 支持安全地重新上传已有版本的 Release 资产。
 - `module.conf` 新增四个温度补偿开关。值为 `0` 时跳过，值为 `1` 时在任何 OPP margin 写入前向对应 EEM detector 写入 `eem_debug=1`。
 - `EXTRA_TEMP_OFF_L=1` 同时处理小核 L 和 CCI，`EXTRA_TEMP_OFF_B=1` 同时处理大核 B 和 B_HI。两个 GPU 开关任意一个为 1 时处理 GPU 和 GPU_HI。
-- 温度补偿开关的写入和确认完成后，才开始 GPU→CPU_B→CPU_L→CCI 的降压事务。任一请求 detector 无法确认禁用时，不写入任何 OPP margin。
+- 温度补偿开关全部写入并完成一轮回读确认后，才开始 GPU→CPU_B→CPU_L→CCI 的降压事务。写入或确认失败只记录日志，不阻止后续 OPP margin。
 
 **OPP 值为 0 时跳过该档，保留当前 margin。** 旧配置也按此规则执行，即使升级保留下来的旧注释仍说会归零。将某项从负数改为 0 后，模块不再写这个档位，也不主动撤销已经生效的调整。
 
@@ -29,7 +29,7 @@
 
 ## 安装与文件位置
 
-本地安装包为 `dist/v1.8.3/G90T_OPP_Undervolt-v1.8.3-module.zip`。`-source.zip` 和 GitHub 自动生成的 Source code 压缩包用于查看源码，不能直接安装为模块。`build.py --publish` 只复制到本机下载目录 `DSH-Go`，不会上传 GitHub。
+本地安装包为 `dist/v1.8.4/G90T_OPP_Undervolt-v1.8.4-module.zip`。`-source.zip` 和 GitHub 自动生成的 Source code 压缩包用于查看源码，不能直接安装为模块。`build.py --publish` 只复制到本机下载目录 `DSH-Go`，不会上传 GitHub。
 
 这是 Magisk 格式模块 ZIP，使用安装环境提供的 `install_module`，没有额外数字版本检查。其他管理器的独立安装流程未实测。安装后重启。
 
@@ -102,9 +102,9 @@ START_DELAY=60
 源码包包含运行脚本、配置、测试、打包工具、原包分析和验收记录。仅需 Python 标准库及 POSIX shell：
 
 ```sh
-python3 verify.py --output dist/v1.8.3
+python3 verify.py --output dist/v1.8.4
 ```
 
-运行 `python3 verify.py --output dist/v1.8.3` 会执行模拟节点与安装迁移测试，并校验 ZIP、权限、校验和及可复现构建。本次 v1.8.3 已通过 60 项行为、29 项 CCI 和 87 项安装迁移测试，结果详见源码包中的 `verification.txt`。`--publish` 仅复制到下载目录 `DSH-Go`，拒绝覆盖不同内容的文件。
+运行 `python3 verify.py --output dist/v1.8.4` 会执行模拟节点与安装迁移测试，并校验 ZIP、权限、校验和及可复现构建。本次 v1.8.4 已通过 60 项行为、29 项 CCI 和 87 项安装迁移测试，结果详见源码包中的 `verification.txt`。`--publish` 仅复制到下载目录 `DSH-Go`，拒绝覆盖不同内容的文件。
 
 原 CPU/GPU 接口修改沿用用户提供的参数已验证前提；本次没有新增 CCI 真机节点、物理电压或稳定性验证。软件回读确认的是驱动报告的 margin，不能代替物理电压测量或稳定性测试。
