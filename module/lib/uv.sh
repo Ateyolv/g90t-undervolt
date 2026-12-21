@@ -320,12 +320,23 @@ uv_temp_add_role() {
   case " $UV_TEMP_ROLES " in *" $1 "*) return 0 ;; esac
   UV_TEMP_ROLES="${UV_TEMP_ROLES:+$UV_TEMP_ROLES }$1"
 }
+uv_temp_force_margin_role() {
+  case " $UV_TEMP_FORCE_MARGIN_ROLES " in *" $1 "*) return 0 ;; esac
+  UV_TEMP_FORCE_MARGIN_ROLES="${UV_TEMP_FORCE_MARGIN_ROLES:+$UV_TEMP_FORCE_MARGIN_ROLES }$1"
+}
 uv_disable_temperature_compensation() {
-  UV_TEMP_ROLES=
-  [ "$UV_TEMP_OFF_L" = 1 ] && { uv_temp_add_role L; uv_temp_add_role CCI; }
-  [ "$UV_TEMP_OFF_B" = 1 ] && { uv_temp_add_role B; uv_temp_add_role B_HI; }
+  UV_TEMP_ROLES=; UV_TEMP_FORCE_MARGIN_ROLES=
+  if [ "$UV_TEMP_OFF_L" = 1 ]; then
+    uv_temp_add_role L; uv_temp_add_role CCI
+    uv_temp_force_margin_role L; uv_temp_force_margin_role CCI
+  fi
+  if [ "$UV_TEMP_OFF_B" = 1 ]; then
+    uv_temp_add_role B; uv_temp_add_role B_HI
+    uv_temp_force_margin_role B
+  fi
   if [ "$UV_TEMP_OFF_GPU" = 1 ] || [ "$UV_TEMP_LOW_OFF_GPU" = 1 ]; then
     uv_temp_add_role GPU; uv_temp_add_role GPU_HI
+    uv_temp_force_margin_role GPU
   fi
   [ -n "$UV_TEMP_ROLES" ] || return 0
   uv_log INFO "TEMP_COMP_DISABLE requested roles=$UV_TEMP_ROLES"
@@ -488,7 +499,12 @@ uv_apply_margin() {
   UV_AM_ROLE=$1; UV_AM_INDEX=$2; UV_AM_VALUE=$3
   uv_saved_role "$UV_AM_ROLE" || return 1
   uv_lookup "$UV_SAVED_MARGIN" "$UV_AM_INDEX" || return 1
-  [ "$UV_VALUE" != "$UV_AM_VALUE" ] || return 0
+  if [ "$UV_VALUE" = "$UV_AM_VALUE" ]; then
+    case " $UV_TEMP_FORCE_MARGIN_ROLES " in
+      *" $UV_AM_ROLE "*) : ;;
+      *) return 0 ;;
+    esac
+  fi
   case "$UV_AM_VALUE" in -[1-9]*) ;; *) return 1 ;; esac
   uv_role_paths "$UV_AM_ROLE" || return 1
   UV_TXN_TOUCHED="${UV_TXN_TOUCHED}|$UV_AM_ROLE:$UV_AM_INDEX|"

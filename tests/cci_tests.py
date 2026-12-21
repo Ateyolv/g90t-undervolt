@@ -128,6 +128,23 @@ class CciAcceptance(unittest.TestCase):
         self.assertEqual(m.writes, [])
         self.assertFalse([e for e in m.events if e.get('kind') == 'offset'])
 
+    def test_temperature_compensation_switch_reissues_matching_margin_targets(self):
+        m = self.mock(offsets=OFFSETS, margins=TARGET)
+        self.targets(m)
+        (m.module / 'module.conf').write_text(
+            'START_DELAY=20\nEXTRA_TEMP_OFF_L=1\nEXTRA_TEMP_OFF_GPU=1\n')
+        self.run_case(m)
+        writes = [e for e in m.writes if e.get('kind') == 'margin']
+        self.assertEqual(len(writes), 48)
+        self.assertEqual({e['role'] for e in writes}, {'L', 'CCI', 'GPU'})
+        first_margin = min(e['seq'] for e in writes)
+        confirmed = [e['seq'] for e in m.events if e['op'] == 'log'
+                     and 'TEMP_COMP_CONFIRMED' in e['value']]
+        self.assertTrue(confirmed)
+        self.assertLess(max(confirmed), first_margin)
+        self.assertIn('APPLIED group=gpu', m.log)
+        self.assertIn('opp_writes=16', m.log)
+
     def test_dynamic_8_and_20_opps_partial_negative_targets(self):
         for count in (8, 20):
             with self.subTest(count=count):

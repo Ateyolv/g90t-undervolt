@@ -1,8 +1,8 @@
-# G90T降压 1.8.4
+# G90T降压 1.8.5
 
-作者：**随风二改**。本项目由「天玑降压 v3.2」修改、重建，原模块作者为「自由电子」。模块 ID 为 `G90T_OPP_Undervolt`，`versionCode=108004`。运行核心用可读 shell 重写，不再执行原混淆 DEX。
+作者：**随风二改**。本项目由「天玑降压 v3.2」修改、重建，原模块作者为「自由电子」。模块 ID 为 `G90T_OPP_Undervolt`，`versionCode=108005`。运行核心用可读 shell 重写，不再执行原混淆 DEX。
 
-## 1.8.4 配置变化
+## 1.8.5 配置变化
 
 - GPU、大核 B、小核 L、CCI 现在是四个独立事务组，执行顺序为 GPU→CPU_B→CPU_L→CCI。
 - 每组只读取一次初始 margin 表，按 OPP15→OPP0 写入后再读取一次完整表确认。单个 OPP 写入不再重复触发整表读取。
@@ -11,6 +11,7 @@
 - `module.conf` 新增四个温度补偿开关。值为 `0` 时跳过，值为 `1` 时在任何 OPP margin 写入前向对应 EEM detector 写入 `eem_debug=1`。
 - `EXTRA_TEMP_OFF_L=1` 同时处理小核 L 和 CCI，`EXTRA_TEMP_OFF_B=1` 同时处理大核 B 和 B_HI。两个 GPU 开关任意一个为 1 时处理 GPU 和 GPU_HI。
 - 温度补偿开关全部写入并完成一轮回读确认后，才开始 GPU→CPU_B→CPU_L→CCI 的降压事务。写入或确认失败只记录日志，不阻止后续 OPP margin。
+- 启用了温度补偿关闭的域会重新提交配置中的负值 OPP，即使快照 margin 已等于目标值，以免 `eem_debug=1` 后因相等值优化跳过 setopp。
 
 **OPP 值为 0 时跳过该档，保留当前 margin。** 旧配置也按此规则执行，即使升级保留下来的旧注释仍说会归零。将某项从负数改为 0 后，模块不再写这个档位，也不主动撤销已经生效的调整。
 
@@ -29,7 +30,7 @@
 
 ## 安装与文件位置
 
-本地安装包为 `dist/v1.8.4/G90T_OPP_Undervolt-v1.8.4-module.zip`。`-source.zip` 和 GitHub 自动生成的 Source code 压缩包用于查看源码，不能直接安装为模块。`build.py --publish` 只复制到本机下载目录 `DSH-Go`，不会上传 GitHub。
+本地安装包为 `dist/v1.8.5/G90T_OPP_Undervolt-v1.8.5-module.zip`。`-source.zip` 和 GitHub 自动生成的 Source code 压缩包用于查看源码，不能直接安装为模块。`build.py --publish` 只复制到本机下载目录 `DSH-Go`，不会上传 GitHub。
 
 这是 Magisk 格式模块 ZIP，使用安装环境提供的 `install_module`，没有额外数字版本检查。其他管理器的独立安装流程未实测。安装后重启。
 
@@ -85,7 +86,7 @@ START_DELAY=60
 每次服务开始时，日志文件 `/storage/emulated/0/降压日志.log` 轮换到 `/storage/emulated/0/降压日志.log.1`；较旧的 `.1` 会被新备份替换。轮换成功后，本次运行的日志逐条追加到新文件，不保留内存缓存；单条文件写入失败后停止写文件，继续向标准错误报告，不重试该条或缓存后续日志。轮换失败时保留现有日志，关闭文件日志并继续调压；日志故障不增加调压门禁，但最终退出状态为非零。日志文件和备份尽量设置为仅所有者可读写（0600）；它们位于共享存储，不应视为安全的秘密存储。
 
 - `CONFIG` 记录每份文件的负值目标数、零值和正整数跳过数。`NO_TARGETS` 表示没有要应用的档位。
-- `APPLIED` 表示该组回读通过。`opp_writes` 记录实际逐档写入次数。
+- `APPLIED` 表示该组回读通过。`opp_writes` 记录实际逐档 `setopp` 提交次数。启用温度补偿关闭的域会重新提交已匹配的负值目标。
 - `INVALID_CPU_CONFIG` / `INVALID_GPU_CONFIG`：配置无效；CPU 配置同时控制 CCI。
 - `SKIPPED_EMPTY`：该组没有活动配置，不访问该组节点。
 - `SNAPSHOT_FAILED` / `OPP_NOT_IN_DRIVER`：快照或 OPP 预检失败，该组不写入。
@@ -102,9 +103,9 @@ START_DELAY=60
 源码包包含运行脚本、配置、测试、打包工具、原包分析和验收记录。仅需 Python 标准库及 POSIX shell：
 
 ```sh
-python3 verify.py --output dist/v1.8.4
+python3 verify.py --output dist/v1.8.5
 ```
 
-运行 `python3 verify.py --output dist/v1.8.4` 会执行模拟节点与安装迁移测试，并校验 ZIP、权限、校验和及可复现构建。本次 v1.8.4 已通过 60 项行为、29 项 CCI 和 87 项安装迁移测试，结果详见源码包中的 `verification.txt`。`--publish` 仅复制到下载目录 `DSH-Go`，拒绝覆盖不同内容的文件。
+运行 `python3 verify.py --output dist/v1.8.5` 会执行模拟节点与安装迁移测试，并校验 ZIP、权限、校验和及可复现构建。本次 v1.8.5 已通过 60 项行为、29 项 CCI 和 87 项安装迁移测试，结果详见源码包中的 `verification.txt`。`--publish` 仅复制到下载目录 `DSH-Go`，拒绝覆盖不同内容的文件。
 
 原 CPU/GPU 接口修改沿用用户提供的参数已验证前提；本次没有新增 CCI 真机节点、物理电压或稳定性验证。软件回读确认的是驱动报告的 margin，不能代替物理电压测量或稳定性测试。

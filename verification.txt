@@ -1,9 +1,9 @@
-G90T降压 1.8.4：真实软件验收记录
+G90T降压 1.8.5：真实软件验收记录
 Scope: temporary simulated EEM nodes and installer helpers only.
 No module installation, reboot, hardware voltage writes, or stability testing.
 
 PASS Python syntax: 6 source files
-PASS 1.8.4 metadata, interface retry, descending OPP defaults, GPU→CPU_B→CPU_L→CCI order, four temperature compensation switches, shared VPROC2 comments and 64 skipped zero defaults
+PASS 1.8.5 metadata, interface retry, descending OPP defaults, GPU→CPU_B→CPU_L→CCI order, four temperature compensation switches, shared VPROC2 comments and 64 skipped zero defaults
 $ sh -n module/service.sh
 
 EXIT 0
@@ -114,12 +114,13 @@ test_rollback_never_overwrites_external_changes_to_skipped_or_pending_opps (__ma
 test_rollback_restores_original_zero_margin_only_for_attempted_opps (__main__.CciAcceptance.test_rollback_restores_original_zero_margin_only_for_attempted_opps) ... ok
 test_shared_cpu_config_errors_disable_cpu_cci_but_not_gpu (__main__.CciAcceptance.test_shared_cpu_config_errors_disable_cpu_cci_but_not_gpu) ... ok
 test_shipped_cpu_skips_all16_zero_cci_entries (__main__.CciAcceptance.test_shipped_cpu_skips_all16_zero_cci_entries) ... ok
+test_temperature_compensation_switch_reissues_matching_margin_targets (__main__.CciAcceptance.test_temperature_compensation_switch_reissues_matching_margin_targets) ... ok
 
 ----------------------------------------------------------------------
-Ran 29 tests in <elapsed>s
+Ran 30 tests in <elapsed>s
 
 OK
-TOTAL 29: FAILURES/ERRORS 0
+TOTAL 30: FAILURES/ERRORS 0
 EXIT 0
 $ python3 tests/installer_tests.py
 test_capability_without_version_0 (__main__.Bootstrap.test_capability_without_version_0) ... ok
@@ -218,11 +219,11 @@ EXIT 0
 PASS Publication: copy/readback, identical reuse, different-file refusal, symlink refusal
 
 Source SHA-256 (excluding generated records and packages):
-7f92e5ccc3ab26e357b73f9f60f432e5398c58f7eb63d8ce9a708f4f4b79d847  ANALYSIS.md
-1ef5b1fa2a787cf4d0d925a7b562dbe1605830ee16b1d55f559a8ffd4342cb12  README.md
+6db1ba9720506ad750849bb7072c8d87e9e13046aa6da681d8d6c3bb2c5cd526  ANALYSIS.md
+7b4dba285606f99f8442f0498821581c6fba68b09985e151da5340666f9f936f  README.md
 bc87a6c4c900c4ff759c0eb3d950d99f8414f0735c5438fc45cb190fc32cae0b  build.py
 24824ca803bbdcd952743e16e00297bfe8db9984b6277c73727ec41b1e5678a8  tests/acceptance.py
-5a6fa26aadfe3485469857255970450a2f2b2106e443bcfc65b85ed05469ac10  tests/cci_tests.py
+d34e1a4491f1bd75710aeb63153474ef1d1e43fd2eab6d529f54c4eaaf46fbf0  tests/cci_tests.py
 977e964153dfd2f227dbf87271e3ee6d6166967e24a2844ef8e1e7bdc0cc5155  tests/installer_tests.py
 47303c65978712f48a6cf85bf9eee8b5431488fb782f76634a0e29f921557134  tests/mock_nodes.py
 cf7ab1e9b36237d139e5f0f8f913be5e4ced5e5bb1797fcc90428de77011cfc7  verify.py
@@ -231,12 +232,12 @@ d2b8203193a083e43ad076fde01b9c7821e0aa521e1f8077b8628fb1cdb70c60  module/META-IN
 a76a2453bd4249c63d45f09efd490ba599952db9007c06608b42b6ddc43b5a38  module/cpu.conf
 971fd7cad8c912639fbb070d3189dc91e4afc1c0b21cfeef6389964782f62113  module/customize.sh
 6c75e845d3986601306a7352dc32534e4e21caffca66a5cdef140578d0eb9631  module/gpu.conf
-b31d4f035147953bc2e3ca19321b0f15ad923b898e357ff507135d28861de67a  module/lib/uv.sh
+f732a16c2b8accd782f4be0c17affeb5ae877dda0702c04eed6de84aaf5a2be3  module/lib/uv.sh
 d57654eb3b03f93594b17084f9c2c78165dadc84664552f41fb5a7c05ccf8a19  module/module.conf
-e91491c234d27ae92ded2af2809c7a5c70959a518b3e9a0c75441366f5cbf9fe  module/module.prop
+08bf3594e9cfddd036022a2c7c982ce1921683d7a359f8f835f9e039a0c85cf1  module/module.prop
 a7b5dc8c09151e2d3edb6e6cdd8e59e94814638717c114e71787cb34975561fa  module/service.sh
 
 RESULT: PASS (code and simulated installation)
 Final ZIP CRC, exact members, file modes, embedded checksums, external manifest
 and reproducible builds are checked after this record is packaged.
-Archive SHA-256 values are in the accompanying manifest and G90T_OPP_Undervolt-v1.8.4-SHA256SUMS.txt.
+Archive SHA-256 values are in the accompanying manifest and G90T_OPP_Undervolt-v1.8.5-SHA256SUMS.txt.
