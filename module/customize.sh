@@ -11,7 +11,9 @@ while :; do
 done
 [ -n "$MODPATH" ] && [ -d "$MODPATH" ] && [ ! -L "$g90t_stage_path" ] || abort '! 无效的模块安装目录。'
 
-ui_print '- G90T降压 v1.8.1'
+g90t_version=$(sed -n 's/^version=//p' "$MODPATH/module.prop" | head -n 1)
+[ -n "$g90t_version" ] || abort '! 模块版本缺失。'
+ui_print "- G90T降压 v$g90t_version"
 [ -d "$MODPATH/lib" ] && [ ! -L "$MODPATH/lib" ] || abort '! 运行核心目录不安全。'
 for required in module.prop service.sh lib/uv.sh cpu.conf gpu.conf module.conf; do
   [ -f "$MODPATH/$required" ] && [ -r "$MODPATH/$required" ] && [ ! -L "$MODPATH/$required" ] || abort "! 缺少文件或文件不安全：$required"
@@ -139,6 +141,6 @@ touch "$MODPATH/skip_mount" || abort '! 无法创建 skip_mount。'
 ui_print '- 配置：模块目录内 cpu.conf / gpu.conf / module.conf（CCI_OPP_* 位于 cpu.conf）'
 ui_print '- 日志：/storage/emulated/0/降压日志.log；每次运行轮换，保留上一份为 .1。'
 ui_print '- 新装默认全 0，整组跳过。升级后旧配置也按新规则执行。'
-ui_print '- 仅应用负整数，0 和正整数均跳过。顺序 GPU→CPU→CCI，OPP15→0。'
+ui_print '- 仅应用负整数，0 和正整数均跳过。顺序 GPU→CPU_B→CPU_L→CCI，OPP15→0。'
 ui_print '- 全局 offset 保持不变，不读取该节点。默认等待 60 秒，缺接口最多再等 25 秒。'
 ui_print '- 请填写已验证的 OPP 参数；重启后生效。'

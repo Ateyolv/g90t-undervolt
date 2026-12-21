@@ -87,16 +87,17 @@ class CciAcceptance(unittest.TestCase):
         self.assertFalse([e for e in m.events if e.get('kind') == 'offset'])
         applied = next(e['seq'] for e in m.events if e['op'] == 'log'
                        and 'APPLIED group=cci ' in e['value'])
-        for pos, event in enumerate(cci_writes):
-            end = cci_writes[pos + 1]['seq'] if pos + 1 < len(cci_writes) else applied
-            self.assertTrue(any(e['op'] == 'read' and e.get('role') == 'CCI'
-                                and e.get('kind') == 'margin' and e.get('status') == 0
-                                for e in m.events[event['seq'] + 1:end]))
-        final_reads = {e.get('kind') for e in m.events[cci_writes[-1]['seq'] + 1:applied]
-                       if e['op'] == 'read' and e.get('role') == 'CCI'}
-        self.assertEqual(final_reads, {'margin'})
-        cpu_done = next(e['seq'] for e in m.events if e['op'] == 'log'
-                        and 'APPLIED group=cpu ' in e['value'])
+        cci_reads = [e for e in m.events if e['op'] == 'read' and e.get('role') == 'CCI']
+        self.assertEqual(len(cci_reads), 2)
+        self.assertLess(cci_reads[0]['seq'], cci_writes[0]['seq'])
+        self.assertGreater(cci_reads[-1]['seq'], cci_writes[-1]['seq'])
+        for role in ALL_ROLES:
+            role_reads = [e for e in m.events if e['op'] == 'read' and e.get('role') == role]
+            self.assertEqual(len(role_reads), 2, role)
+        cpu_b_done = next(e['seq'] for e in m.events if e['op'] == 'log'
+                          and 'APPLIED group=cpu_b ' in e['value'])
+        cpu_l_done = next(e['seq'] for e in m.events if e['op'] == 'log'
+                          and 'APPLIED group=cpu_l ' in e['value'])
         gpu_done = next(e['seq'] for e in m.events if e['op'] == 'log'
                         and 'APPLIED group=gpu ' in e['value'])
         cpu_start = min(e['seq'] for e in m.events if e['op'] == 'write'
@@ -104,7 +105,8 @@ class CciAcceptance(unittest.TestCase):
         cci_start = min(e['seq'] for e in m.events if e['op'] == 'write'
                         and e.get('role') == 'CCI')
         self.assertLess(gpu_done, cpu_start)
-        self.assertLess(cpu_done, cci_start)
+        self.assertLess(cpu_b_done, cci_start)
+        self.assertLess(cpu_l_done, cci_start)
         self.assertLess(cci_start, applied)
 
     def test_repeat_is_idempotent_with_one_previous_log_backup(self):
@@ -186,7 +188,8 @@ class CciAcceptance(unittest.TestCase):
         self.run_case(m)
         self.assert_untouched(m, ('B', 'L', 'CCI'))
         self.assert_targets(m, ('GPU',))
-        self.assertIn('SKIPPED_EMPTY group=cpu', m.log)
+        self.assertIn('SKIPPED_EMPTY group=cpu_b', m.log)
+        self.assertIn('SKIPPED_EMPTY group=cpu_l', m.log)
         self.assertIn('SKIPPED_EMPTY group=cci', m.log)
 
     def test_shared_cpu_config_errors_disable_cpu_cci_but_not_gpu(self):
@@ -318,15 +321,16 @@ class CciAcceptance(unittest.TestCase):
     def test_incomplete_cpu_recovery_never_accesses_cci_or_gpu(self):
         m = self.mock(offsets=OFFSETS, margins=MARGINS, faults=[
             {'op': 'write', 'role': 'L', 'kind': 'margin', 'index': 7, 'mode': 'fail'},
-            {'op': 'write', 'role': 'B', 'kind': 'margin', 'index': 0,
-             'value': f'setopp 0 {MARGINS["B"][0]}', 'mode': 'fail'}])
+            {'op': 'write', 'role': 'L', 'kind': 'margin', 'index': 15,
+             'value': f'setopp 15 {MARGINS["L"][15]}', 'mode': 'fail'}])
         self.targets(m)
         self.run_case(m, False)
         self.assert_faults_consumed(m)
         self.assert_untouched(m, ('CCI',))
-        self.assert_targets(m, ('GPU',))
+        self.assert_targets(m, ('GPU', 'B'))
+        self.assertNotEqual(m.state['L']['margins'], m.initial['L']['margins'])
         self.assertIn('APPLIED group=gpu', m.log)
-        self.assertIn('ROLLBACK_INCOMPLETE group=cpu', m.log)
+        self.assertIn('ROLLBACK_INCOMPLETE group=cpu_l', m.log)
 
     def test_complete_cpu_recovery_allows_cci_then_gpu(self):
         m = self.mock(offsets=OFFSETS, margins=MARGINS, faults=[
@@ -334,9 +338,9 @@ class CciAcceptance(unittest.TestCase):
         self.targets(m)
         self.run_case(m, False)
         self.assert_faults_consumed(m)
-        self.assert_original(m, ('B', 'L'))
-        self.assert_targets(m, ('CCI', 'GPU'))
-        self.assertIn('ROLLED_BACK group=cpu', m.log)
+        self.assert_targets(m, ('B', 'CCI', 'GPU'))
+        self.assert_original(m, ('L',))
+        self.assertIn('ROLLED_BACK group=cpu_l', m.log)
         self.assertNotIn('ROLLBACK_INCOMPLETE', m.log)
 
     def test_gpu_failure_does_not_undo_successful_cci(self):
@@ -420,8 +424,8 @@ class CciAcceptance(unittest.TestCase):
         self.assert_original(m, ('CCI',))
         self.assertIn('ROLLED_BACK group=cci', m.log)
         margins = [e['value'] for e in m.writes if e['kind'] == 'margin']
-        self.assertEqual(margins[:2], ['setopp 15 -15', 'setopp 7 -7'])
-        self.assertCountEqual(margins[2:], ['setopp 7 0', 'setopp 15 0'])
+        self.assertEqual(margins[:3], ['setopp 15 -15', 'setopp 7 -7', 'setopp 0 -9'])
+        self.assertEqual(margins[3:], ['setopp 0 0', 'setopp 7 0', 'setopp 15 0'])
 
     def test_rollback_never_overwrites_external_changes_to_skipped_or_pending_opps(self):
         m = self.mock(offsets=OFFSETS, margins=MARGINS, faults=[
@@ -449,14 +453,14 @@ class CciAcceptance(unittest.TestCase):
         offsets = {role: int('9' * 512) + j for j, role in enumerate(ALL_ROLES)}
         margins = {role: [int('8' * 512) + j * 16 + i for i in range(16)]
                    for j, role in enumerate(ALL_ROLES)}
-        for group, role in (('cpu', 'L'), ('cci', 'CCI'), ('gpu', 'GPU')):
+        for group, role in (('cpu_l', 'L'), ('cci', 'CCI'), ('gpu', 'GPU')):
             with self.subTest(group=group):
                 m = self.mock(offsets=offsets, margins=margins, faults=[
                     {'op': 'write', 'role': role, 'kind': 'margin', 'index': 7, 'mode': 'fail'}])
                 self.targets(m)
                 self.run_case(m, False)
                 self.assert_faults_consumed(m)
-                bad = ('B', 'L') if group == 'cpu' else (role,)
+                bad = (role,)
                 good = tuple(r for r in ALL_ROLES if r not in bad)
                 self.assert_original(m, bad)
                 self.assert_targets(m, good)

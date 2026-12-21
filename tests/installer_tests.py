@@ -174,7 +174,7 @@ class Installation(unittest.TestCase):
             self.assertIn(f'perm|{self.stage / name}|0|0|{mode}', calls)
         self.assertFalse(any(line.startswith(('cp|', 'cat|')) for line in calls))
         self.assert_no_cup_installed()
-        self.assertIn('v1.8.1', result.stdout)
+        self.assertIn('G90T降压 v', result.stdout)
         self.assertIn('新装默认全 0，整组跳过。', result.stdout)
         self.assertNotIn('cup.conf', result.stdout)
 

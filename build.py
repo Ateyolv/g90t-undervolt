@@ -11,8 +11,18 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent
-MODULE_ID = 'G90T_OPP_Undervolt'
-VERSION = '1.8.1'
+def module_metadata() -> dict[str, str]:
+    values = {}
+    for line in (ROOT / 'module/module.prop').read_text(encoding='utf-8').splitlines():
+        if '=' in line:
+            key, value = line.split('=', 1)
+            values[key] = value
+    return values
+
+
+MODULE_METADATA = module_metadata()
+MODULE_ID = MODULE_METADATA['id']
+VERSION = MODULE_METADATA['version']
 BASE = f'{MODULE_ID}-v{VERSION}'
 SUMS_NAME = BASE + '-SHA256SUMS.txt'
 PUBLISH_DIR = Path('/sdcard/Download/DSH-Go')
@@ -85,7 +95,10 @@ def write_zip(path: Path, entries: dict[str, tuple[bytes, int]]) -> None:
 
 
 def build(output_dir: Path | None = None) -> list[Path]:
-    output = (output_dir or ROOT / 'dist').resolve()
+    requested = output_dir or ROOT / 'dist'
+    if requested.exists() and requested.is_symlink():
+        raise ValueError(f'Refusing output symlink: {requested}')
+    output = requested.resolve()
     output.mkdir(parents=True, exist_ok=True)
     specs = ((BASE + '-module.zip', module_entries()),
              (BASE + '-source.zip', source_entries()))
@@ -115,6 +128,8 @@ def build(output_dir: Path | None = None) -> list[Path]:
 
 
 def publish(products: list[Path], destination: Path = PUBLISH_DIR) -> list[Path]:
+    if destination.exists() and destination.is_symlink():
+        raise ValueError(f'Refusing published directory symlink: {destination}')
     destination.mkdir(parents=True, exist_ok=True)
     directory = destination.resolve()
     pairs = [(source, directory / source.name) for source in products]

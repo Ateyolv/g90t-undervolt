@@ -7,12 +7,16 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing version tag to rebuild, such as v1.8.1
+        description: Existing version tag to rebuild, such as v1.8.2
         required: true
         type: string
 
 permissions:
   contents: write
+
+concurrency:
+  group: g90t-release-${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -22,12 +26,12 @@ jobs:
       RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
     steps:
       - name: Check out the release tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event_name == 'push' && github.ref || inputs.tag }}
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.x'
 
@@ -36,10 +40,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          case "$RELEASE_TAG" in
-            v[0-9]*.[0-9]*.[0-9]*) ;;
-            *) echo "Expected a semantic version tag beginning with v, got $RELEASE_TAG" >&2; exit 1 ;;
-          esac
+          printf '%s\n' "$RELEASE_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || {
+            echo "Expected a semantic version tag such as v1.8.2, got $RELEASE_TAG" >&2
+            exit 1
+          }
           version="${RELEASE_TAG#v}"
           module_version="$(sed -n 's/^version=//p' module/module.prop)"
           build_version="$(sed -n "s/^VERSION = '\([^']*\)'/\1/p" build.py)"
@@ -64,7 +68,12 @@ jobs:
         run: |
           set -euo pipefail
           assets=(dist/v${{ steps.version.outputs.version }}/*)
-          gh release create "$RELEASE_TAG" "${assets[@]}" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "G90T降压 ${{ steps.version.outputs.version }}" \
-            --generate-notes
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$RELEASE_TAG" "${assets[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "G90T降压 ${{ steps.version.outputs.version }}" \
+              --generate-notes
+          fi

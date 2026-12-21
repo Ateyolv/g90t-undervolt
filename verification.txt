@@ -1,24 +1,21 @@
-G90T降压 1.8.1：真实软件验收记录
-UTC: 2026-12-21T07:21:02.886781+00:00
-Python: 3.12.15
-Platform: Linux-4.14.356-openela-rc1-PooWeR-aarch64-with-glibc2.39
+G90T降压 1.8.2：真实软件验收记录
 Scope: temporary simulated EEM nodes and installer helpers only.
 No module installation, reboot, hardware voltage writes, or stability testing.
 
 PASS Python syntax: 6 source files
-PASS 1.8.1 metadata, interface retry, descending OPP defaults, GPU→CPU→CCI order, shared VPROC2 comments and 64 skipped zero defaults
-$ sh -n /root/workspace/g90t-v1.8.1/module/service.sh
+PASS 1.8.2 metadata, interface retry, descending OPP defaults, GPU→CPU_B→CPU_L→CCI order, shared VPROC2 comments and 64 skipped zero defaults
+$ sh -n module/service.sh
 
-EXIT 0; elapsed 0.003s
-$ sh -n /root/workspace/g90t-v1.8.1/module/lib/uv.sh
+EXIT 0
+$ sh -n module/lib/uv.sh
 
-EXIT 0; elapsed 0.004s
-$ sh -n /root/workspace/g90t-v1.8.1/module/customize.sh
+EXIT 0
+$ sh -n module/customize.sh
 
-EXIT 0; elapsed 0.005s
-$ sh -n /root/workspace/g90t-v1.8.1/module/META-INF/com/google/android/update-binary
+EXIT 0
+$ sh -n module/META-INF/com/google/android/update-binary
 
-EXIT 0; elapsed 0.004s
+EXIT 0
 PASS Shell syntax: 4 production scripts
 $ /usr/local/bin/python3 tests/acceptance.py
 PASS active_targets_apply_gpu_cpu_cci_and_each_opp_descending
@@ -80,11 +77,11 @@ PASS signal_during_transaction_attempts_rollback_before_exit
 PASS signal_exit_writes_terminal_status_and_returns_signal_code
 PASS source_is_inert_and_shell_syntax_valid
 ----------------------------------------------------------------------
-Ran 58 tests in 49.639s
+Ran 58 tests in <elapsed>s
 
 OK
 TOTAL 58: PASS 58, FAIL 0
-EXIT 0; elapsed 49.889s
+EXIT 0
 $ /usr/local/bin/python3 tests/cci_tests.py
 test_all_roles_skip_zero_and_positive_targets_without_integer_overflow (__main__.CciAcceptance.test_all_roles_skip_zero_and_positive_targets_without_integer_overflow) ... ok
 test_bom_crlf_comments_spaces_canonical_numbers_no_final_newline (__main__.CciAcceptance.test_bom_crlf_comments_spaces_canonical_numbers_no_final_newline) ... ok
@@ -117,11 +114,11 @@ test_shared_cpu_config_errors_disable_cpu_cci_but_not_gpu (__main__.CciAcceptanc
 test_shipped_cpu_skips_all16_zero_cci_entries (__main__.CciAcceptance.test_shipped_cpu_skips_all16_zero_cci_entries) ... ok
 
 ----------------------------------------------------------------------
-Ran 29 tests in 41.833s
+Ran 29 tests in <elapsed>s
 
 OK
 TOTAL 29: FAILURES/ERRORS 0
-EXIT 0; elapsed 42.181s
+EXIT 0
 $ /usr/local/bin/python3 tests/installer_tests.py
 test_capability_without_version_0 (__main__.Bootstrap.test_capability_without_version_0) ... ok
 test_capability_without_version_99999999 (__main__.Bootstrap.test_capability_without_version_99999999) ... ok
@@ -212,32 +209,32 @@ test_unreadable_package_service_sh (__main__.Installation.test_unreadable_packag
 test_upgrade_preserves_only_existing_gpu_config (__main__.Installation.test_upgrade_preserves_only_existing_gpu_config) ... ok
 
 ----------------------------------------------------------------------
-Ran 87 tests in 2.190s
+Ran 87 tests in <elapsed>s
 
 OK
-EXIT 0; elapsed 2.343s
+EXIT 0
 PASS Publication: copy/readback, identical reuse, different-file refusal, symlink refusal
 
 Source SHA-256 (excluding generated records and packages):
-9deacbbcf3564a66c1f2572ff541ddbf9f0f04ddbac817731e92dc7cc9bb4921  ANALYSIS.md
-0b6837619d887e602414d3285c20236ec6a1d5236b83e68cbc17365393cc2c27  README.md
-4cf78d3587ae6bef215830ee1561872896019f8ef36aa8f601c8feb70e34c90b  build.py
-e215596f1e6df7ee5b925daeb27f2a1a626e7a715558532d9c7ef3c3908c5a3b  tests/acceptance.py
-7395ef4b6ac2dcba9a0d7c58f7036f88a633290a6fa9071488f2cf67897f09e7  tests/cci_tests.py
-60b802ffa9e633d6118ebe2863394e37b0771d7dd30b6cf696a842f842b87577  tests/installer_tests.py
-9fd15c15a6b85af75dc49e91ce16628c0e5c74aa573163363e88b0ab9110877f  tests/mock_nodes.py
-eca22b80c0f67f6f4b02fe2637f7c16e565b8fda773dbbfbf68359f00073ca52  verify.py
+d4701e789a137fcbd2b073efdaf5cc58791f429cdaa19e1ab433e2430ae5a032  ANALYSIS.md
+e07f66afd0234298a6198d60b8e65b61df83e3ce7af6ba2e81b60f568f59c47f  README.md
+bc87a6c4c900c4ff759c0eb3d950d99f8414f0735c5438fc45cb190fc32cae0b  build.py
+7d3e6c9b3470c9b92c9cdabf8458d426e69eeb75726482e65037d025cdf874b4  tests/acceptance.py
+5a6fa26aadfe3485469857255970450a2f2b2106e443bcfc65b85ed05469ac10  tests/cci_tests.py
+977e964153dfd2f227dbf87271e3ee6d6166967e24a2844ef8e1e7bdc0cc5155  tests/installer_tests.py
+a6f9ef9192a9a2445b21109cad99741ae2a36e639212cda348ceeccb3afa68ed  tests/mock_nodes.py
+c0aeffa9d8afbc790dee2e2a3efe82c203951b7603461a74526d891fbfda3e8f  verify.py
 51af7f241c44dc6c0e7f3ae3ce86be9f9df06161463a356f2a8d6f666ef9599d  module/META-INF/com/google/android/update-binary
 d2b8203193a083e43ad076fde01b9c7821e0aa521e1f8077b8628fb1cdb70c60  module/META-INF/com/google/android/updater-script
 a76a2453bd4249c63d45f09efd490ba599952db9007c06608b42b6ddc43b5a38  module/cpu.conf
-ebaf19c09f50d552a10e13ae727dc7b55533899f070bc582b49b3a67de29f993  module/customize.sh
+971fd7cad8c912639fbb070d3189dc91e4afc1c0b21cfeef6389964782f62113  module/customize.sh
 6c75e845d3986601306a7352dc32534e4e21caffca66a5cdef140578d0eb9631  module/gpu.conf
-5a38b832924055adf2ef1c23d94de024212f7840a1deaa3b578968fca4b7065c  module/lib/uv.sh
+5d6e397d8d70025f06ed7fa3212ff4aeacb222c3639c1e1a8789caf8f2179d08  module/lib/uv.sh
 a7430eec75d29b1819698edd633e7e9d8dd7033aff5a5d0a544d9bd5347bbd2e  module/module.conf
-6027cc57074cd0a22e7d424f3effe9724939c336231ab3f7a9e3ebba6288cbde  module/module.prop
+e7e394f5259561a4ec7d2e83f77776dfc05dd5f44d66ade5f9476ab4c6a77212  module/module.prop
 a7b5dc8c09151e2d3edb6e6cdd8e59e94814638717c114e71787cb34975561fa  module/service.sh
 
 RESULT: PASS (code and simulated installation)
 Final ZIP CRC, exact members, file modes, embedded checksums, external manifest
 and reproducible builds are checked after this record is packaged.
-Archive SHA-256 values are in the accompanying manifest and G90T_OPP_Undervolt-v1.8.1-SHA256SUMS.txt.
+Archive SHA-256 values are in the accompanying manifest and G90T_OPP_Undervolt-v1.8.2-SHA256SUMS.txt.

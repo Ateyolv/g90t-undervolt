@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import argparse
 import ast
-from datetime import datetime, timezone
 import importlib.util
 import json
 import os
 from pathlib import Path
-import platform
 import re
 import stat
 import subprocess
@@ -31,13 +29,20 @@ def require(condition: bool, message: str) -> None:
 
 
 def run(command: list[str], transcript: list[str]) -> str:
-    started = time.monotonic()
     result = subprocess.run(command, cwd=ROOT, text=True, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, timeout=300,
                             env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'})
     output = result.stdout
-    transcript.extend(['$ ' + ' '.join(command), output.rstrip(),
-                       f'EXIT {result.returncode}; elapsed {time.monotonic() - started:.3f}s'])
+    stable_output = re.sub(r'(?m)(Ran [1-9]\d* tests? in )\d+(?:\.\d+)?s',
+                           r'\1<elapsed>s', output)
+    stable_command = []
+    for argument in command:
+        try:
+            stable_command.append(str(Path(argument).resolve().relative_to(ROOT)))
+        except (ValueError, OSError):
+            stable_command.append(argument)
+    transcript.extend(['$ ' + ' '.join(stable_command), stable_output.rstrip(),
+                       f'EXIT {result.returncode}'])
     print(output, end='' if output.endswith('\n') else '\n', flush=True)
     require(result.returncode == 0, f'Acceptance command failed: {command}')
     return output
@@ -58,13 +63,14 @@ def check_test_completion(output: str, label: str) -> None:
 
 
 def check_release_metadata() -> None:
+    module_values = pack.MODULE_METADATA
     expected = {
-        'id': 'G90T_OPP_Undervolt',
+        'id': pack.MODULE_ID,
         'name': 'G90T降压',
-        'version': '1.8.1',
-        'versionCode': '108001',
+        'version': pack.VERSION,
+        'versionCode': module_values['versionCode'],
         'author': '随风二改',
-        'description': 'G90T/MT6785 逐档降压。只应用负整数，0 和正整数跳过，保留该档 margin。模块全程不读取或修改 eem_offset。默认全 0，不访问调压节点。GPU→CPU→CCI，OPP15→0。小核与 CCI 共用 VPROC2。默认延时 60 秒，缺接口最多再等 25 秒。日志：/storage/emulated/0/降压日志.log，保留 .1 备份。',
+        'description': 'G90T/MT6785 逐档降压。只应用负整数，0 和正整数跳过，保留该档 margin。模块全程不读取或修改 eem_offset。默认全 0，不访问调压节点。GPU→CPU_B→CPU_L→CCI，OPP15→0。小核与 CCI 共用 VPROC2。默认延时 60 秒，缺接口最多再等 25 秒。日志：/storage/emulated/0/降压日志.log，保留 .1 备份。',
     }
     lines = (ROOT / 'module/module.prop').read_text(encoding='utf-8').splitlines()
     require(len(lines) == len(expected) and dict(line.split('=', 1) for line in lines) == expected,
@@ -199,6 +205,22 @@ def check_publishing() -> None:
             pass
         else:
             raise AssertionError('Publishing followed an output symlink')
+        destination_link = area / 'published-link'
+        destination_link.symlink_to(dest, target_is_directory=True)
+        try:
+            pack.publish([b], destination_link)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Publishing followed a destination directory symlink')
+        output_link = area / 'output-link'
+        output_link.symlink_to(dest, target_is_directory=True)
+        try:
+            pack.build(output_link)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Build followed an output directory symlink')
 
 
 def main() -> int:
@@ -209,10 +231,7 @@ def main() -> int:
     started = time.monotonic()
     report = ROOT / 'verification.txt'
     transcript = [
-        'G90T降压 1.8.1：真实软件验收记录',
-        'UTC: ' + datetime.now(timezone.utc).isoformat(),
-        'Python: ' + platform.python_version(),
-        'Platform: ' + platform.platform(),
+        f'G90T降压 {pack.VERSION}：真实软件验收记录',
         'Scope: temporary simulated EEM nodes and installer helpers only.',
         'No module installation, reboot, hardware voltage writes, or stability testing.',
         '',
@@ -224,7 +243,8 @@ def main() -> int:
             ast.parse((ROOT / relative).read_text(encoding='utf-8'), filename=relative)
         transcript.append(f'PASS Python syntax: {len(python_sources)} source files')
         check_release_metadata()
-        metadata_status = 'PASS 1.8.1 metadata, interface retry, descending OPP defaults, GPU→CPU→CCI order, shared VPROC2 comments and 64 skipped zero defaults'
+        metadata_status = (f'PASS {pack.VERSION} metadata, interface retry, descending OPP defaults, '
+                           'GPU→CPU_B→CPU_L→CCI order, shared VPROC2 comments and 64 skipped zero defaults')
         transcript.append(metadata_status)
         print(metadata_status, flush=True)
         for relative in ('service.sh', 'lib/uv.sh', 'customize.sh',

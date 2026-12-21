@@ -8,7 +8,6 @@ import select
 import subprocess
 import tempfile
 import threading
-import time
 
 ROLES = ('B', 'L', 'GPU')
 ALL_ROLES = ('B', 'L', 'CCI', 'GPU')
@@ -42,7 +41,6 @@ uv_write_node() {
 uv_node_readable() {
   uv_mock_rpc readable "$1"
 }
-uv_system_ready() { uv_mock_rpc ready; }
 uv_now_seconds() { uv_mock_rpc now; }
 uv_pause() { uv_mock_rpc pause; }
 uv_log_sink() {
@@ -112,8 +110,10 @@ class Mock:
         self.signal_write = signal_write; self.signal_rotate = signal_rotate
         self.present_at = dict(present_at or {}); self.missing = set(); self.corrupt_next = set()
         self.signal_sent = False; self.shell_pid = None
+        self.signal_timer = None
         self.faults = [dict(f, remaining=f.get('count', 1)) for f in faults]
         self.paths = {node(r, 'margin'): (r, 'margin') for r in ALL_ROLES}
+        (self.module / 'module.prop').write_text('version=test\n')
         self.write_profiles()
         self.request = self.root / 'request'; self.response = self.root / 'response'
         for p in (self.request, self.response): os.mkfifo(p, 0o600)
@@ -124,6 +124,8 @@ class Mock:
         self.thread.start()
 
     def close(self):
+        if self.signal_timer is not None:
+            self.signal_timer.cancel()
         self.stop.set(); self.thread.join(2)
         os.close(self.req); os.close(self.res)
         self.temp.cleanup()
@@ -212,12 +214,11 @@ class Mock:
                 # Let the pause RPC response reach the shell before sending
                 # the signal. Sending from inside this request can race with
                 # the signal handler's nested log RPC on the same FIFO.
-                timer = threading.Timer(0.02, os.kill,
-                                        args=(self.shell_pid, self.signal_at[1]))
-                timer.daemon = True
-                timer.start()
+                self.signal_timer = threading.Timer(0.02, os.kill,
+                                                   args=(self.shell_pid, self.signal_at[1]))
+                self.signal_timer.daemon = True
+                self.signal_timer.start()
             return 0, ''
-        if op == 'ready': return 1, ''
         if op == 'rotate':
             if path != LOG_PATH or value != LOG_PATH + '.1':
                 self.unsafe.append((path, value)); return 1, ''

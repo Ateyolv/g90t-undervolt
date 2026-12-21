@@ -406,19 +406,19 @@ uv_wait_for_group_interfaces() {
   uv_log ERROR "INTERFACE_MISSING group=$UV_WGI_GROUP after one 25-second retry"
   return 1
 }
-uv_set_margin_checked() {
-  UV_SM_ROLE=$1; UV_SM_INDEX=$2; UV_SM_VALUE=$3
-  uv_read_margin "$UV_SM_ROLE" && uv_lookup "$UV_MARGIN" "$UV_SM_INDEX" || return 1
-  [ "$UV_VALUE" != "$UV_SM_VALUE" ] || return 0
-  if [ "$4" = apply ]; then
-    # Only attempted writes belong to this transaction, even after a signal or
-    # a driver error. Recovery uses the original snapshot, never config values.
-    case "$UV_SM_VALUE" in -[1-9]*) ;; *) return 1 ;; esac
-    UV_TXN_TOUCHED="${UV_TXN_TOUCHED}|$UV_SM_ROLE:$UV_SM_INDEX|"
-    UV_GROUP_WRITES=$((UV_GROUP_WRITES + 1))
-  fi
-  uv_write_node "$UV_MARGIN_NODE" "setopp $UV_SM_INDEX $UV_SM_VALUE" || return 1
-  uv_read_margin "$UV_SM_ROLE" && uv_lookup "$UV_MARGIN" "$UV_SM_INDEX" && [ "$UV_VALUE" = "$UV_SM_VALUE" ]
+# Apply a target against the group snapshot. The group performs one complete
+# margin read after all writes, so each OPP write does not trigger another full
+# table read. Only writes that were actually attempted enter the rollback set.
+uv_apply_margin() {
+  UV_AM_ROLE=$1; UV_AM_INDEX=$2; UV_AM_VALUE=$3
+  uv_saved_role "$UV_AM_ROLE" || return 1
+  uv_lookup "$UV_SAVED_MARGIN" "$UV_AM_INDEX" || return 1
+  [ "$UV_VALUE" != "$UV_AM_VALUE" ] || return 0
+  case "$UV_AM_VALUE" in -[1-9]*) ;; *) return 1 ;; esac
+  uv_role_paths "$UV_AM_ROLE" || return 1
+  UV_TXN_TOUCHED="${UV_TXN_TOUCHED}|$UV_AM_ROLE:$UV_AM_INDEX|"
+  UV_GROUP_WRITES=$((UV_GROUP_WRITES + 1))
+  uv_write_node "$UV_MARGIN_NODE" "setopp $UV_AM_INDEX $UV_AM_VALUE"
 }
 
 # Best-effort recovery of attempted margins, followed by complete table readback.
@@ -433,7 +433,11 @@ uv_restore_group() {
       [ -n "$UV_RESTORE_INDEX" ] || continue
       case "$UV_TXN_TOUCHED" in
         *"|$UV_RESTORE_ROLE:$UV_RESTORE_INDEX|"*)
-          if ! uv_set_margin_checked "$UV_RESTORE_ROLE" "$UV_RESTORE_INDEX" "$UV_RESTORE_VALUE" restore; then
+          UV_RESTORE_WRITE_READY=1
+          uv_role_paths "$UV_RESTORE_ROLE" || UV_RESTORE_WRITE_READY=0
+          if [ "$UV_RESTORE_WRITE_READY" = 1 ] && ! uv_write_node "$UV_MARGIN_NODE" "setopp $UV_RESTORE_INDEX $UV_RESTORE_VALUE"; then
+            UV_RESTORE_MARGIN_OK=0
+          elif [ "$UV_RESTORE_WRITE_READY" = 0 ]; then
             UV_RESTORE_MARGIN_OK=0
           fi ;;
       esac
@@ -456,7 +460,8 @@ uv_apply_group() {
   UV_GROUP=$1
   UV_GROUP_ROLES=
   case "$UV_GROUP" in
-    cpu) uv_plan_role B "$UV_CPU_PROFILE" && uv_plan_role L "$UV_CPU_PROFILE" ;;
+    cpu_b) uv_plan_role B "$UV_CPU_PROFILE" ;;
+    cpu_l) uv_plan_role L "$UV_CPU_PROFILE" ;;
     cci) uv_plan_role CCI "$UV_CPU_PROFILE" ;;
     gpu) uv_plan_role GPU "$UV_GPU_PROFILE" ;;
     *) return 1 ;;
@@ -484,7 +489,7 @@ uv_apply_group() {
     UV_GROUP_TARGET=$UV_TARGET_MARGIN
     while IFS='=' read -r UV_GROUP_INDEX UV_GROUP_VALUE; do
       [ -n "$UV_GROUP_INDEX" ] || continue
-      if uv_disabled || ! uv_set_margin_checked "$UV_GROUP_ROLE" "$UV_GROUP_INDEX" "$UV_GROUP_VALUE" apply; then
+      if uv_disabled || ! uv_apply_margin "$UV_GROUP_ROLE" "$UV_GROUP_INDEX" "$UV_GROUP_VALUE"; then
         uv_log ERROR "OPP_WRITE_OR_READBACK_FAILED group=$UV_GROUP role=$UV_GROUP_ROLE opp=$UV_GROUP_INDEX target=$UV_GROUP_VALUE"
         UV_GROUP_FAILED=1; break
       fi
@@ -511,6 +516,8 @@ uv_init() {
   UV_MODDIR=$1
   case "$UV_MODDIR" in /*) ;; *) printf '%s\n' 'Module directory must be absolute' >&2; return 1 ;; esac
   if [ ! -d "$UV_MODDIR" ] || [ -L "$UV_MODDIR" ]; then printf '%s\n' 'Module directory unavailable or symlink' >&2; return 1; fi
+  UV_VERSION=$(sed -n 's/^version=//p' "$UV_MODDIR/module.prop" 2>/dev/null | head -n 1)
+  [ -n "$UV_VERSION" ] || UV_VERSION=unknown
   LC_ALL=C; export LC_ALL
   umask 077
   UV_LOG_PATH=/storage/emulated/0/降压日志.log
@@ -602,7 +609,7 @@ uv_main() {
     printf '%s\n' 'LOG_ROTATION_FAILED: existing log preserved; continuing without file logging' >&2
   fi
   UV_LOG_ROTATING=0
-  uv_log INFO 'G90T_OPP_Undervolt v1.8.1 service started; zero OPP values skipped'
+  uv_log INFO "G90T_OPP_Undervolt v$UV_VERSION service started; zero OPP values skipped"
   if [ -n "$UV_PENDING_SIGNAL" ]; then UV_PENDING_SIGNAL_EXIT=$UV_PENDING_SIGNAL; UV_PENDING_SIGNAL=; uv_on_signal "$UV_PENDING_SIGNAL_EXIT"; fi
   uv_load_delay "$UV_MODDIR/module.conf"
   if [ -n "$UV_DELAY_WARNING" ]; then uv_log WARN "INVALID_DELAY $UV_DELAY_WARNING"; fi
@@ -629,10 +636,10 @@ uv_main() {
   else
     uv_log INFO 'NO_TARGETS startup delay skipped'
   fi
-  for UV_NEXT_GROUP in gpu cpu cci; do
+  for UV_NEXT_GROUP in gpu cpu_b cpu_l cci; do
     case "$UV_NEXT_GROUP" in
       gpu) [ "$UV_GPU_VALID" = 1 ] || continue ;;
-      cpu|cci) [ "$UV_CPU_VALID" = 1 ] || continue ;;
+    cpu_b|cpu_l|cci) [ "$UV_CPU_VALID" = 1 ] || continue ;;
     esac
     uv_apply_group "$UV_NEXT_GROUP" || UV_RESULT=1
     if [ "$UV_RECOVERY_FAILED" = 1 ]; then

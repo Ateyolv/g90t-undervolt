@@ -1,8 +1,13 @@
-# G90T降压 1.8.1
+# G90T降压 1.8.2
 
-作者：**随风二改**。本项目由「天玑降压 v3.2」修改、重建，原模块作者为「自由电子」。模块 ID 为 `G90T_OPP_Undervolt`，`versionCode=108001`。运行核心用可读 shell 重写，不再执行原混淆 DEX。
+作者：**随风二改**。本项目由「天玑降压 v3.2」修改、重建，原模块作者为「自由电子」。模块 ID 为 `G90T_OPP_Undervolt`，`versionCode=108002`。运行核心用可读 shell 重写，不再执行原混淆 DEX。
 
-## 1.8.1 配置变化
+## 1.8.2 配置变化
+
+- GPU、大核 B、小核 L、CCI 现在是四个独立事务组，执行顺序为 GPU→CPU_B→CPU_L→CCI。
+- 每组只读取一次初始 margin 表，按 OPP15→OPP0 写入后再读取一次完整表确认。单个 OPP 写入不再重复触发整表读取。
+- 组失败时只恢复本组实际写过或尝试写入的档位。恢复确认失败会停止后续组。
+- 打包版本号从 `module/module.prop` 自动读取，GitHub Actions 支持安全地重新上传已有版本的 Release 资产。
 
 **OPP 值为 0 时跳过该档，保留当前 margin。** 旧配置也按此规则执行，即使升级保留下来的旧注释仍说会归零。将某项从负数改为 0 后，模块不再写这个档位，也不主动撤销已经生效的调整。
 
@@ -21,7 +26,7 @@
 
 ## 安装与文件位置
 
-本地安装包为 `dist/v1.8.1/G90T_OPP_Undervolt-v1.8.1-module.zip`。`-source.zip` 和 GitHub 自动生成的 Source code 压缩包用于查看源码，不能直接安装为模块。`build.py --publish` 只复制到本机下载目录 `DSH-Go`，不会上传 GitHub。
+本地安装包为 `dist/v1.8.2/G90T_OPP_Undervolt-v1.8.2-module.zip`。`-source.zip` 和 GitHub 自动生成的 Source code 压缩包用于查看源码，不能直接安装为模块。`build.py --publish` 只复制到本机下载目录 `DSH-Go`，不会上传 GitHub。
 
 这是 Magisk 格式模块 ZIP，使用安装环境提供的 `install_module`，没有额外数字版本检查。其他管理器的独立安装流程未实测。安装后重启。
 
@@ -85,7 +90,7 @@ START_DELAY=60
 - `ROLLED_BACK`：失败后原 margin 已恢复并回读确认；模块从未写入 offset。
 - `ROLLBACK_INCOMPLETE`：恢复未确认，停止后续组调整。
 
-应用顺序为 **GPU → CPU → CCI**。CPU 大小核为一组，先处理大核 B、再处理小核 L；CCI、GPU 各为一组。每组按 OPP15→OPP0 写入，先检查 `eem_setmargin` 接口，再快照 margin、应用所配 OPP 并回读；全程不访问或修改 `eem_offset`。普通失败且完整恢复后继续后续组；恢复不完整则停止尚未执行的组。回滚只尝试恢复本次写过或尝试写入的档位，随后核对完整 margin 快照。原值为 0 时允许恢复为 0，配置为 0 的档位不参与写入或恢复。CCI 不增加额外小核冲突门禁。
+应用顺序为 **GPU → CPU_B → CPU_L → CCI**。大核 B、小核 L、CCI、GPU 各自为独立组。每组按 OPP15→OPP0 写入，先检查接口并读取一次初始 margin 表，完成写入后只做一次完整表回读确认；全程不访问或修改 `eem_offset`。普通失败且完整恢复后继续后续组；恢复不完整则停止尚未执行的组。回滚只尝试恢复本组实际写过或尝试写入的档位，随后核对完整 margin 快照。原值为 0 时允许恢复为 0，配置为 0 的档位不参与写入或恢复。CCI 不增加额外小核冲突门禁。
 
 没有常驻抢写循环。启动等待和应用期间识别模块 `disable` / `remove` 标记。收到 HUP/INT/TERM 时记录中断并尽力回滚正在执行的事务，再写明最终退出状态；断电、SIGKILL、内核卡死或第三方并发写入时仍无法保证完成。停用或卸载后重启，由内核重新初始化参数；每次开始运行前只保留本次日志和一份 `.1` 备份，不会自动清除这两份文件。锁记录进程 PID 与 `/proc` 启动标记；若确认所有者已退出才尝试回收陈旧锁。
 
@@ -94,9 +99,9 @@ START_DELAY=60
 源码包包含运行脚本、配置、测试、打包工具、原包分析和验收记录。仅需 Python 标准库及 POSIX shell：
 
 ```sh
-python3 verify.py --output dist/v1.8.1
+python3 verify.py --output dist/v1.8.2
 ```
 
-运行 `python3 verify.py --output dist/v1.8.1` 会执行模拟节点与安装迁移测试，并校验 ZIP、权限、校验和及可复现构建。本次 v1.8.1 已通过 58 项行为、29 项 CCI 和 87 项安装迁移测试，结果详见源码包中的 `verification.txt`。`--publish` 仅复制到下载目录 `DSH-Go`，拒绝覆盖不同内容的文件。
+运行 `python3 verify.py --output dist/v1.8.2` 会执行模拟节点与安装迁移测试，并校验 ZIP、权限、校验和及可复现构建。本次 v1.8.2 已通过 58 项行为、29 项 CCI 和 87 项安装迁移测试，结果详见源码包中的 `verification.txt`。`--publish` 仅复制到下载目录 `DSH-Go`，拒绝覆盖不同内容的文件。
 
 原 CPU/GPU 接口修改沿用用户提供的参数已验证前提；本次没有新增 CCI 真机节点、物理电压或稳定性验证。软件回读确认的是驱动报告的 margin，不能代替物理电压测量或稳定性测试。

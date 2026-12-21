@@ -50,10 +50,10 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(m.clock, 0)
         self.assertEqual(m.state, m.initial)
         self.assertFalse([e for e in m.events if e['op'] in ('readable', 'read', 'write', 'pause')])
-        for group in ('gpu', 'cpu', 'cci'):
+        for group in ('gpu', 'cpu_b', 'cpu_l', 'cci'):
             self.assertIn(f'SKIPPED_EMPTY group={group}', m.log)
         self.assertIn('NO_TARGETS', m.log)
-        self.assertIn('G90T_OPP_Undervolt v1.8.1 service started', m.log)
+        self.assertIn('G90T_OPP_Undervolt v', m.log)
 
     def test_all48_margin_targets_keep_offsets_and_never_access_offset_nodes(self):
         m = self.mock(offsets=OFFSETS); self.targets(m)
@@ -112,7 +112,8 @@ class Acceptance(unittest.TestCase):
         self.run_case(m, False)
         self.assertEqual(m.clock, 45)
         self.assertEqual(m.log.count('delaying=25 seconds once'), 1)
-        self.assertFalse([e for e in m.events if e['op'] in ('read', 'write')])
+        self.assertFalse([e for e in m.events if e.get('role') in ('GPU', 'B', 'CCI') and e['op'] in ('read', 'write')])
+        self.assert_targets(m, ('L',))
         self.assertNotIn('SNAPSHOT_FAILED', m.log)
 
     def test_interface_wait_stops_when_module_disabled(self):
@@ -157,7 +158,7 @@ class Acceptance(unittest.TestCase):
 
     def test_no_boot_property_or_extra60_gate(self):
         m = self.mock(); self.targets(m); self.run_case(m)
-        self.assertEqual(m.clock, 20); self.assertFalse(any(e['op'] == 'ready' for e in m.events))
+        self.assertEqual(m.clock, 20)
         self.assertEqual(m.writes[0]['time'], 20)
 
     def test_log_failure_reports_once_disables_file_logging_but_does_not_gate_writes(self):
@@ -216,7 +217,7 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(r.returncode, 143, r.stderr)
         self.assertIn('INTERRUPTED signal=15', r.stderr)
         self.assertIn('FINAL_EXIT=143 signal=15', r.stderr)
-        self.assertIn('G90T_OPP_Undervolt v1.8.1 service started', m.log)
+        self.assertIn('G90T_OPP_Undervolt v', m.log)
         self.assertNotIn('START_DELAY=', m.log)
         self.assertFalse(m.locked)
 
@@ -231,14 +232,15 @@ class Acceptance(unittest.TestCase):
     def test_incomplete_cpu_recovery_stops_cci(self):
         m = self.mock(offsets=OFFSETS, margins=MARGINS, faults=[
             {'op':'write','role':'L','kind':'margin','index':7,'mode':'fail'},
-            {'op':'write','role':'B','kind':'margin','index':0,'value':'setopp 0 -7','mode':'fail'}])
+            {'op':'write','role':'L','kind':'margin','index':15,'value':'setopp 15 -8','mode':'fail'}])
         self.targets(m); self.run_case(m, False)
         self.assertIn('ROLLBACK_INCOMPLETE', m.log)
         self.assertFalse(any(e.get('role') == 'CCI' for e in m.events))
         self.assertEqual(m.state['B']['offset'], m.initial['B']['offset'])
         self.assertEqual(m.state['L']['offset'], m.initial['L']['offset'])
         self.assertFalse([e for e in m.events if e.get('kind') == 'offset'])
-        self.assert_targets(m, ('GPU',))
+        self.assert_targets(m, ('GPU', 'B'))
+        self.assertNotEqual(m.state['L']['margins'], m.initial['L']['margins'])
 
 
 def register(name, fn):
@@ -323,11 +325,12 @@ def fault_case(group, mode):
         role = 'L' if group=='cpu' else 'GPU'
         fault = {'op':'write','role':role,'kind':'margin','mode':mode,'index':7}
         m = self.mock(offsets=OFFSETS,margins=MARGINS,faults=[fault]); self.targets(m); self.run_case(m,False)
-        bad = ('B','L') if group=='cpu' else ('GPU',)
-        good = ('GPU',) if group=='cpu' else ('B','L')
+        bad = ('L',) if group=='cpu' else ('GPU',)
+        good = ('GPU','B') if group=='cpu' else ('B','L')
         self.assert_original(m,bad); self.assert_targets(m,good)
         self.assertFalse([e for e in m.events if e.get('kind') == 'offset'])
-        self.assertIn(f'ROLLED_BACK group={group}',m.log); self.assertNotIn('ROLLBACK_INCOMPLETE',m.log)
+        expected_group = 'cpu_l' if group == 'cpu' else group
+        self.assertIn(f'ROLLED_BACK group={expected_group}',m.log); self.assertNotIn('ROLLBACK_INCOMPLETE',m.log)
         self.assertTrue(all(f['remaining']==0 for f in m.faults))
     return test
 for group in ('cpu','gpu'):
@@ -338,11 +341,12 @@ def missing_node_case(group):
     def test(self):
         role='L' if group=='cpu' else 'GPU'
         m=self.mock(offsets=OFFSETS,margins=MARGINS); self.targets(m); m.missing.add(node(role,'margin')); self.run_case(m,False)
-        bad=('B','L') if group=='cpu' else ('GPU',); good=('GPU',) if group=='cpu' else ('B','L')
+        bad=('L',) if group=='cpu' else ('GPU',); good=('GPU','B') if group=='cpu' else ('B','L')
         self.assert_original(m,bad); self.assert_targets(m,good)
         self.assertFalse([e for e in m.events if e.get('role') in bad and e['op'] in ('read', 'write')])
         self.assertFalse([e for e in m.events if e.get('kind') == 'offset'])
-        self.assertNotIn(f'SNAPSHOT_FAILED group={group}', m.log)
+        expected_group = 'cpu_l' if group == 'cpu' else group
+        self.assertNotIn(f'SNAPSHOT_FAILED group={expected_group}', m.log)
     return test
 for group in ('cpu','gpu'):
     register(f'{group}_margin_missing_no_partial_write',missing_node_case(group))

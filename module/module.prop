@@ -1,6 +1,6 @@
 id=G90T_OPP_Undervolt
 name=G90T降压
-version=1.8.1
-versionCode=108001
+version=1.8.2
+versionCode=108002
 author=随风二改
-description=G90T/MT6785 逐档降压。只应用负整数，0 和正整数跳过，保留该档 margin。模块全程不读取或修改 eem_offset。默认全 0，不访问调压节点。GPU→CPU→CCI，OPP15→0。小核与 CCI 共用 VPROC2。默认延时 60 秒，缺接口最多再等 25 秒。日志：/storage/emulated/0/降压日志.log，保留 .1 备份。
+description=G90T/MT6785 逐档降压。只应用负整数，0 和正整数跳过，保留该档 margin。模块全程不读取或修改 eem_offset。默认全 0，不访问调压节点。GPU→CPU_B→CPU_L→CCI，OPP15→0。小核与 CCI 共用 VPROC2。默认延时 60 秒，缺接口最多再等 25 秒。日志：/storage/emulated/0/降压日志.log，保留 .1 备份。
