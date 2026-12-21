@@ -73,7 +73,7 @@ def check_release_metadata() -> None:
         'version': pack.VERSION,
         'versionCode': module_values['versionCode'],
         'author': '随风二改',
-        'description': 'G90T/MT6785 逐档降压。只应用负整数，0 和正整数跳过，保留该档 margin。模块全程不读取或修改 eem_offset。默认全 0，不访问调压节点。GPU→CPU_B→CPU_L→CCI，OPP15→0。小核与 CCI 共用 VPROC2。默认延时 60 秒，缺接口最多再等 25 秒。日志：/storage/emulated/0/降压日志.log，保留 .1 备份。',
+        'description': 'G90T/MT6785 逐档降压。只应用负整数，0 和正整数跳过，保留该档 margin。可在 module.conf 用四个 EXTRA_TEMP_OFF 开关写入 eem_debug=1。默认全 0。模块全程不读取或修改 eem_offset。GPU→CPU_B→CPU_L→CCI，OPP15→0。默认延时 60 秒，缺接口最多再等 25 秒。日志：/storage/emulated/0/降压日志.log，保留 .1 备份。',
     }
     lines = (ROOT / 'module/module.prop').read_text(encoding='utf-8').splitlines()
     require(len(lines) == len(expected) and dict(line.split('=', 1) for line in lines) == expected,
@@ -82,6 +82,11 @@ def check_release_metadata() -> None:
             'Build metadata differs from module.prop')
     cpu = (ROOT / 'module/cpu.conf').read_text(encoding='utf-8')
     gpu = (ROOT / 'module/gpu.conf').read_text(encoding='utf-8')
+    module_conf = (ROOT / 'module/module.conf').read_text(encoding='utf-8')
+    for key in ('EXTRA_TEMP_OFF_L', 'EXTRA_TEMP_OFF_B',
+                'EXTRA_TEMP_OFF_GPU', 'EXTRA_LOW_TEMP_OFF_GPU'):
+        require(re.search(rf'^{key}=0$', module_conf, re.MULTILINE),
+                f'Module defaults must include {key}=0')
     for text in (cpu, gpu):
         require('只填写 0 或负整数' in text and '0 表示跳过' in text and '正整数也跳过' in text,
                 'Configuration must explain skipped zero and positive OPPs')
@@ -106,6 +111,9 @@ def check_release_metadata() -> None:
     library_text = (ROOT / 'module/lib/uv.sh').read_text(encoding='utf-8')
     require('uv_wait_for_group_interfaces' in library_text and 'sort -rn' in library_text,
             'Runtime must precheck interfaces and numerically sort OPP targets descending')
+    require('uv_disable_temperature_compensation' in library_text
+            and 'TEMP_COMP_FAILED' in library_text,
+            'Runtime must disable requested temperature compensation before OPP writes')
     require('eem_offset' not in library_text and 'uv_read_offset' not in library_text
             and 'uv_set_offset' not in library_text,
             'Runtime must not access or modify global eem_offset')
@@ -247,7 +255,8 @@ def main() -> int:
         transcript.append(f'PASS Python syntax: {len(python_sources)} source files')
         check_release_metadata()
         metadata_status = (f'PASS {pack.VERSION} metadata, interface retry, descending OPP defaults, '
-                           'GPU→CPU_B→CPU_L→CCI order, shared VPROC2 comments and 64 skipped zero defaults')
+                           'GPU→CPU_B→CPU_L→CCI order, four temperature compensation switches, '
+                           'shared VPROC2 comments and 64 skipped zero defaults')
         transcript.append(metadata_status)
         print(metadata_status, flush=True)
         for relative in ('service.sh', 'lib/uv.sh', 'customize.sh',

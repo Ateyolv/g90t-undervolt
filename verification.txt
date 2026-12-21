@@ -1,9 +1,9 @@
-G90T降压 1.8.2：真实软件验收记录
+G90T降压 1.8.3：真实软件验收记录
 Scope: temporary simulated EEM nodes and installer helpers only.
 No module installation, reboot, hardware voltage writes, or stability testing.
 
 PASS Python syntax: 6 source files
-PASS 1.8.2 metadata, interface retry, descending OPP defaults, GPU→CPU_B→CPU_L→CCI order, shared VPROC2 comments and 64 skipped zero defaults
+PASS 1.8.3 metadata, interface retry, descending OPP defaults, GPU→CPU_B→CPU_L→CCI order, four temperature compensation switches, shared VPROC2 comments and 64 skipped zero defaults
 $ sh -n module/service.sh
 
 EXIT 0
@@ -17,7 +17,7 @@ $ sh -n module/META-INF/com/google/android/update-binary
 
 EXIT 0
 PASS Shell syntax: 4 production scripts
-$ /usr/local/bin/python3 tests/acceptance.py
+$ python3 tests/acceptance.py
 PASS active_targets_apply_gpu_cpu_cci_and_each_opp_descending
 PASS all48_margin_targets_keep_offsets_and_never_access_offset_nodes
 PASS bom_crlf_spaces_comments_no_final_newline
@@ -76,13 +76,15 @@ PASS signal_during_log_rotation_is_deferred_until_state_is_consistent
 PASS signal_during_transaction_attempts_rollback_before_exit
 PASS signal_exit_writes_terminal_status_and_returns_signal_code
 PASS source_is_inert_and_shell_syntax_valid
+PASS temperature_switch_failure_blocks_margin_writes
+PASS temperature_switches_disable_before_any_margin_write
 ----------------------------------------------------------------------
-Ran 58 tests in <elapsed>s
+Ran 60 tests in <elapsed>s
 
 OK
-TOTAL 58: PASS 58, FAIL 0
+TOTAL 60: PASS 60, FAIL 0
 EXIT 0
-$ /usr/local/bin/python3 tests/cci_tests.py
+$ python3 tests/cci_tests.py
 test_all_roles_skip_zero_and_positive_targets_without_integer_overflow (__main__.CciAcceptance.test_all_roles_skip_zero_and_positive_targets_without_integer_overflow) ... ok
 test_bom_crlf_comments_spaces_canonical_numbers_no_final_newline (__main__.CciAcceptance.test_bom_crlf_comments_spaces_canonical_numbers_no_final_newline) ... ok
 test_cci_only_with_empty_cpu_gpu (__main__.CciAcceptance.test_cci_only_with_empty_cpu_gpu) ... ok
@@ -119,7 +121,7 @@ Ran 29 tests in <elapsed>s
 OK
 TOTAL 29: FAILURES/ERRORS 0
 EXIT 0
-$ /usr/local/bin/python3 tests/installer_tests.py
+$ python3 tests/installer_tests.py
 test_capability_without_version_0 (__main__.Bootstrap.test_capability_without_version_0) ... ok
 test_capability_without_version_99999999 (__main__.Bootstrap.test_capability_without_version_99999999) ... ok
 test_capability_without_version_empty (__main__.Bootstrap.test_capability_without_version_empty) ... ok
@@ -216,25 +218,25 @@ EXIT 0
 PASS Publication: copy/readback, identical reuse, different-file refusal, symlink refusal
 
 Source SHA-256 (excluding generated records and packages):
-d4701e789a137fcbd2b073efdaf5cc58791f429cdaa19e1ab433e2430ae5a032  ANALYSIS.md
-e07f66afd0234298a6198d60b8e65b61df83e3ce7af6ba2e81b60f568f59c47f  README.md
+08018a8a1c11022e52f34a1fb977e56ec9f3b80f0e4269ded57541e1c59c4f9d  ANALYSIS.md
+c34015edf9744d31d0971074b689544914eace5cbb7524eeed59802527bfa7a3  README.md
 bc87a6c4c900c4ff759c0eb3d950d99f8414f0735c5438fc45cb190fc32cae0b  build.py
-7d3e6c9b3470c9b92c9cdabf8458d426e69eeb75726482e65037d025cdf874b4  tests/acceptance.py
+227423fc7c2941acd3354283244fbae864d404d4ad5722360dc3cd0d04f1d344  tests/acceptance.py
 5a6fa26aadfe3485469857255970450a2f2b2106e443bcfc65b85ed05469ac10  tests/cci_tests.py
 977e964153dfd2f227dbf87271e3ee6d6166967e24a2844ef8e1e7bdc0cc5155  tests/installer_tests.py
-a6f9ef9192a9a2445b21109cad99741ae2a36e639212cda348ceeccb3afa68ed  tests/mock_nodes.py
-c0aeffa9d8afbc790dee2e2a3efe82c203951b7603461a74526d891fbfda3e8f  verify.py
+47303c65978712f48a6cf85bf9eee8b5431488fb782f76634a0e29f921557134  tests/mock_nodes.py
+60ea8bac69ae51dc08d0a81480d75f967348593879cf65669fe4a9f21c36735f  verify.py
 51af7f241c44dc6c0e7f3ae3ce86be9f9df06161463a356f2a8d6f666ef9599d  module/META-INF/com/google/android/update-binary
 d2b8203193a083e43ad076fde01b9c7821e0aa521e1f8077b8628fb1cdb70c60  module/META-INF/com/google/android/updater-script
 a76a2453bd4249c63d45f09efd490ba599952db9007c06608b42b6ddc43b5a38  module/cpu.conf
 971fd7cad8c912639fbb070d3189dc91e4afc1c0b21cfeef6389964782f62113  module/customize.sh
 6c75e845d3986601306a7352dc32534e4e21caffca66a5cdef140578d0eb9631  module/gpu.conf
-5d6e397d8d70025f06ed7fa3212ff4aeacb222c3639c1e1a8789caf8f2179d08  module/lib/uv.sh
-a7430eec75d29b1819698edd633e7e9d8dd7033aff5a5d0a544d9bd5347bbd2e  module/module.conf
-e7e394f5259561a4ec7d2e83f77776dfc05dd5f44d66ade5f9476ab4c6a77212  module/module.prop
+f76c9c79c27414f6927c327669b1267dbb10e551f1a7f7bc43e77afccc09ce0a  module/lib/uv.sh
+d57654eb3b03f93594b17084f9c2c78165dadc84664552f41fb5a7c05ccf8a19  module/module.conf
+e86a9856da5f6f12d5dc88b2d36f05657247c2ad85daf1765f682c90055b8766  module/module.prop
 a7b5dc8c09151e2d3edb6e6cdd8e59e94814638717c114e71787cb34975561fa  module/service.sh
 
 RESULT: PASS (code and simulated installation)
 Final ZIP CRC, exact members, file modes, embedded checksums, external manifest
 and reproducible builds are checked after this record is packaged.
-Archive SHA-256 values are in the accompanying manifest and G90T_OPP_Undervolt-v1.8.2-SHA256SUMS.txt.
+Archive SHA-256 values are in the accompanying manifest and G90T_OPP_Undervolt-v1.8.3-SHA256SUMS.txt.

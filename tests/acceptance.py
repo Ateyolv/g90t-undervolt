@@ -5,7 +5,7 @@ import shlex
 import subprocess
 import sys
 import unittest
-from mock_nodes import ALL_ROLES, Mock, ROLES, node, declaration_only
+from mock_nodes import ALL_ROLES, Mock, ROLES, debug_node, node, declaration_only
 
 ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / 'module/lib/uv.sh'
@@ -78,6 +78,30 @@ class Acceptance(unittest.TestCase):
         expected += [('CCI', i) for i in range(15, -1, -1)]
         self.assertEqual([(e['role'], e['index']) for e in margin_writes], expected)
         self.assertEqual(m.clock, 60)
+
+    def test_temperature_switches_disable_before_any_margin_write(self):
+        m = self.mock(); self.targets(m)
+        (m.module / 'module.conf').write_text(
+            'START_DELAY=20\n'
+            'EXTRA_TEMP_OFF_L=1\n'
+            'EXTRA_TEMP_OFF_B=1\n'
+            'EXTRA_TEMP_OFF_GPU=1\n'
+            'EXTRA_LOW_TEMP_OFF_GPU=0\n')
+        self.run_case(m)
+        debug_writes = [e for e in m.writes if e.get('kind') == 'debug']
+        self.assertEqual([e['role'] for e in debug_writes], ['L', 'CCI', 'B', 'B_HI', 'GPU', 'GPU_HI'])
+        first_margin = min(e['seq'] for e in m.writes if e.get('kind') == 'margin')
+        self.assertTrue(all(e['seq'] < first_margin for e in debug_writes))
+        self.assertTrue(all(m.debug_state[role] == 0 for role in ('L', 'CCI', 'B', 'B_HI', 'GPU', 'GPU_HI')))
+        self.assertIn('TEMP_COMP_DISABLED role=GPU', m.log)
+
+    def test_temperature_switch_failure_blocks_margin_writes(self):
+        m = self.mock(); self.targets(m)
+        m.missing.add(debug_node('GPU'))
+        (m.module / 'module.conf').write_text('START_DELAY=20\nEXTRA_TEMP_OFF_GPU=1\n')
+        self.run_case(m, False)
+        self.assertFalse(m.writes)
+        self.assertIn('TEMP_COMP_FAILED role=GPU', m.log)
 
     def test_missing_gpu_interface_waits_once_then_applies_when_available(self):
         path = node('GPU', 'margin')

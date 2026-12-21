@@ -11,6 +11,7 @@ import threading
 
 ROLES = ('B', 'L', 'GPU')
 ALL_ROLES = ('B', 'L', 'CCI', 'GPU')
+DEBUG_ROLES = (*ALL_ROLES, 'B_HI', 'GPU_HI')
 LOG_PATH = '/storage/emulated/0/降压日志.log'
 LOCK_PATH = '/dev/.G90T_OPP_Undervolt-opp.lock'
 END = '__UV_MOCK_RESPONSE_END_73df__'
@@ -70,6 +71,10 @@ def node(role, kind):
     assert role in ALL_ROLES and kind in ('offset', 'margin')
     return '/proc/eem/EEM_DET_' + role + ('/eem_offset' if kind == 'offset' else '/eem_setmargin')
 
+def debug_node(role):
+    assert role in DEBUG_ROLES
+    return '/proc/eem/EEM_DET_' + role + '/eem_debug'
+
 def profile(roles, values=None):
     if values is None: values = {role: [0] * 16 for role in roles}
     return ''.join(f'{r}_OPP_{i}={v}\n' for r in roles for i, v in enumerate(values[r]))
@@ -102,6 +107,7 @@ class Mock:
         self.backup_path = self.root / 'log.txt.1'
         self.state = {r: {'offset': (offsets or {}).get(r, 0),
                           'margins': list((margins or {}).get(r, [0] * count))} for r in ALL_ROLES}
+        self.debug_state = {r: 1 for r in DEBUG_ROLES}
         self.initial = copy.deepcopy(self.state)
         self.events = []; self.errors = []; self.unsafe = []; self.clock = 0
         self.log_fail = log_fail; self.log_fail_count = log_fail_count; self.rotate_fail = rotate_fail
@@ -113,6 +119,7 @@ class Mock:
         self.signal_timer = None
         self.faults = [dict(f, remaining=f.get('count', 1)) for f in faults]
         self.paths = {node(r, 'margin'): (r, 'margin') for r in ALL_ROLES}
+        self.paths.update({debug_node(r): (r, 'debug') for r in DEBUG_ROLES})
         (self.module / 'module.prop').write_text('version=test\n')
         self.write_profiles()
         self.request = self.root / 'request'; self.response = self.root / 'response'
@@ -185,11 +192,22 @@ class Mock:
             if mode == 'fail': return 1, ''
             if op == 'readable': return 0, ''
             if op == 'read':
+                if kind == 'debug':
+                    label = 'enable' if self.debug_state[role] else 'disabled'
+                    return 0, f'[{role}] {label} ({self.debug_state[role]})\n'
                 if mode == 'corrupt' or (role, kind) in self.corrupt_next:
                     self.corrupt_next.discard((role, kind)); return 0, 'BROKEN_READBACK\n'
                 return 0, f'[{role}] volt clamp:0\n' + ''.join(
                     f'[Opp{i}] aging margin:{v}\n' for i, v in enumerate(self.state[role]['margins']))
             if mode == 'silent': return 0, ''
+            if kind == 'debug':
+                if value not in ('0', '1'): return 1, ''
+                # The driver prints "enable (1)" before a write and
+                # "disabled (1)" after eem_debug=1. Keep the state as the
+                # effective enable flag rather than the command argument.
+                self.debug_state[role] = 0 if value == '1' else 1
+                e['applied'] = True
+                return 0, ''
             new_value = int(parts[2])
             if mode == 'corrupt':
                 # An uncertain restore must leave the attempted value

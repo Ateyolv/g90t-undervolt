@@ -217,7 +217,7 @@ uv_parse_config() {
         uv_index "$UV_PC_INDEX" && uv_number "$UV_PC_INDEX" || { UV_ERROR="invalid key: $UV_PC_KEY"; return 1; }
         UV_PC_KEY=${UV_PC_ROLE}_OPP_$UV_NUMBER
         ;;
-      module:START_DELAY) ;;
+      module:START_DELAY|module:EXTRA_TEMP_OFF_L|module:EXTRA_TEMP_OFF_B|module:EXTRA_TEMP_OFF_GPU|module:EXTRA_LOW_TEMP_OFF_GPU) ;;
       *) UV_ERROR="unknown key: $UV_PC_KEY"; return 1 ;;
     esac
     case "$UV_PC_SEEN" in *"|$UV_PC_KEY|"*) UV_ERROR="duplicate key: $UV_PC_KEY"; return 1 ;; esac
@@ -225,7 +225,24 @@ uv_parse_config() {
     # Remember all keys, including skipped rows, so duplicates still fail.
     UV_PC_SEEN=$UV_PC_SEEN$UV_PC_KEY'|'
     if [ "$UV_PC_KIND" = module ]; then
-      if [ "${#UV_NUMBER}" -gt 3 ] || [ "$UV_NUMBER" -lt 20 ] || [ "$UV_NUMBER" -gt 240 ]; then UV_ERROR='START_DELAY outside 20..240'; return 1; fi
+      case "$UV_PC_KEY" in
+        START_DELAY)
+          if [ "${#UV_NUMBER}" -gt 3 ] || [ "$UV_NUMBER" -lt 20 ] || [ "$UV_NUMBER" -gt 240 ]; then UV_ERROR='START_DELAY outside 20..240'; return 1; fi
+          ;;
+        EXTRA_TEMP_OFF_L|EXTRA_TEMP_OFF_B|EXTRA_TEMP_OFF_GPU|EXTRA_LOW_TEMP_OFF_GPU)
+          case "$UV_NUMBER" in
+            0|1)
+              case "$UV_PC_KEY" in
+                EXTRA_TEMP_OFF_L) UV_TEMP_OFF_L=$UV_NUMBER ;;
+                EXTRA_TEMP_OFF_B) UV_TEMP_OFF_B=$UV_NUMBER ;;
+                EXTRA_TEMP_OFF_GPU) UV_TEMP_OFF_GPU=$UV_NUMBER ;;
+                EXTRA_LOW_TEMP_OFF_GPU) UV_TEMP_LOW_OFF_GPU=$UV_NUMBER ;;
+              esac
+              ;;
+            *) UV_ERROR="$UV_PC_KEY must be 0 or 1"; return 1 ;;
+          esac
+          ;;
+      esac
     else
       # uv_number normalizes -0 and leading zeros. No arithmetic on OPP values.
       case "$UV_NUMBER" in
@@ -240,7 +257,7 @@ uv_parse_config() {
   done < "$UV_PC_FILE"
   case "$UV_PC_KIND" in
     cpu|gpu|cci) return 0 ;;
-    module) [ "$UV_PC_COUNT" = 1 ] && return 0 ;;
+    module) [ "$UV_PC_COUNT" -gt 0 ] && return 0 ;;
   esac
   UV_ERROR="invalid $UV_PC_KIND configuration ($UV_PC_COUNT entries)"; return 1
 }
@@ -258,9 +275,11 @@ UV_LOOKUP_DATA
 }
 uv_load_delay() {
   UV_DELAY=60; UV_DELAY_WARNING=
+  UV_TEMP_OFF_L=0; UV_TEMP_OFF_B=0; UV_TEMP_OFF_GPU=0; UV_TEMP_LOW_OFF_GPU=0
   if uv_parse_config "$1" module && uv_lookup "$UV_PROFILE" START_DELAY; then
     UV_DELAY=$UV_VALUE
   else
+    UV_TEMP_OFF_L=0; UV_TEMP_OFF_B=0; UV_TEMP_OFF_GPU=0; UV_TEMP_LOW_OFF_GPU=0
     UV_DELAY_WARNING="${UV_ERROR:-invalid START_DELAY}; fallback=60"
   fi
   return 0
@@ -275,6 +294,77 @@ uv_role_paths() {
     *) return 1 ;;
   esac
   UV_MARGIN_NODE=$UV_DETECTOR/eem_setmargin
+}
+uv_debug_path() {
+  case "$1" in
+    L) UV_DEBUG_NODE=/proc/eem/EEM_DET_L/eem_debug ;;
+    B) UV_DEBUG_NODE=/proc/eem/EEM_DET_B/eem_debug ;;
+    CCI) UV_DEBUG_NODE=/proc/eem/EEM_DET_CCI/eem_debug ;;
+    GPU) UV_DEBUG_NODE=/proc/eem/EEM_DET_GPU/eem_debug ;;
+    B_HI) UV_DEBUG_NODE=/proc/eem/EEM_DET_B_HI/eem_debug ;;
+    GPU_HI) UV_DEBUG_NODE=/proc/eem/EEM_DET_GPU_HI/eem_debug ;;
+    *) return 1 ;;
+  esac
+}
+uv_temp_read_state() {
+  uv_debug_path "$1" || return 1
+  uv_node_readable "$UV_DEBUG_NODE" || return 1
+  UV_TEMP_STATE=$(uv_read_node "$UV_DEBUG_NODE") || return 1
+  case "$UV_TEMP_STATE" in
+    *disabled*) UV_TEMP_ENABLED=0 ;;
+    *enable*) UV_TEMP_ENABLED=1 ;;
+    *) return 1 ;;
+  esac
+}
+uv_temp_add_role() {
+  case " $UV_TEMP_ROLES " in *" $1 "*) return 0 ;; esac
+  UV_TEMP_ROLES="${UV_TEMP_ROLES:+$UV_TEMP_ROLES }$1"
+}
+uv_temp_restore() {
+  UV_TEMP_RESTORE_OK=1
+  for UV_TEMP_ROLE in $UV_TEMP_CHANGED; do
+    uv_debug_path "$UV_TEMP_ROLE" || { UV_TEMP_RESTORE_OK=0; continue; }
+    if ! uv_write_node "$UV_DEBUG_NODE" 0; then
+      UV_TEMP_RESTORE_OK=0
+    elif ! uv_temp_read_state "$UV_TEMP_ROLE" || [ "$UV_TEMP_ENABLED" != 1 ]; then
+      UV_TEMP_RESTORE_OK=0
+    fi
+  done
+  [ "$UV_TEMP_RESTORE_OK" = 1 ]
+}
+uv_disable_temperature_compensation() {
+  UV_TEMP_ROLES=; UV_TEMP_CHANGED=; UV_TEMP_FAILED=0
+  [ "$UV_TEMP_OFF_L" = 1 ] && { uv_temp_add_role L; uv_temp_add_role CCI; }
+  [ "$UV_TEMP_OFF_B" = 1 ] && { uv_temp_add_role B; uv_temp_add_role B_HI; }
+  if [ "$UV_TEMP_OFF_GPU" = 1 ] || [ "$UV_TEMP_LOW_OFF_GPU" = 1 ]; then
+    uv_temp_add_role GPU; uv_temp_add_role GPU_HI
+  fi
+  [ -n "$UV_TEMP_ROLES" ] || return 0
+  uv_log INFO "TEMP_COMP_DISABLE requested roles=$UV_TEMP_ROLES"
+  for UV_TEMP_ROLE in $UV_TEMP_ROLES; do
+    if ! uv_temp_read_state "$UV_TEMP_ROLE"; then
+      uv_log ERROR "TEMP_COMP_FAILED role=$UV_TEMP_ROLE state_unavailable"
+      UV_TEMP_FAILED=1; break
+    fi
+    if [ "$UV_TEMP_ENABLED" = 0 ]; then
+      uv_log INFO "TEMP_COMP_ALREADY_DISABLED role=$UV_TEMP_ROLE"
+      continue
+    fi
+    uv_debug_path "$UV_TEMP_ROLE" || { UV_TEMP_FAILED=1; break; }
+    if ! uv_write_node "$UV_DEBUG_NODE" 1 || ! uv_temp_read_state "$UV_TEMP_ROLE" || [ "$UV_TEMP_ENABLED" != 0 ]; then
+      uv_log ERROR "TEMP_COMP_FAILED role=$UV_TEMP_ROLE disable_unconfirmed"
+      UV_TEMP_FAILED=1; break
+    fi
+    UV_TEMP_CHANGED="${UV_TEMP_CHANGED:+$UV_TEMP_CHANGED }$UV_TEMP_ROLE"
+    uv_log INFO "TEMP_COMP_DISABLED role=$UV_TEMP_ROLE"
+  done
+  if [ "$UV_TEMP_FAILED" = 1 ]; then
+    if [ -n "$UV_TEMP_CHANGED" ] && ! uv_temp_restore; then
+      uv_log ERROR 'TEMP_COMP_RESTORE_FAILED; reboot to restore EEM state'
+    fi
+    return 1
+  fi
+  return 0
 }
 # Read the actual driver table; its OPP count is not hard-coded.
 uv_parse_margins() {
@@ -529,6 +619,8 @@ uv_init() {
   UV_PENDING_SIGNAL=; UV_LOG_ROTATING=0
   UV_CPU_PROFILE=; UV_GPU_PROFILE=
   UV_CPU_VALID=0; UV_GPU_VALID=0
+  UV_TEMP_OFF_L=0; UV_TEMP_OFF_B=0; UV_TEMP_OFF_GPU=0; UV_TEMP_LOW_OFF_GPU=0
+  UV_TEMP_ROLES=; UV_TEMP_CHANGED=; UV_TEMP_FAILED=0
   return 0
 }
 uv_wait_for_start() {
@@ -613,6 +705,10 @@ uv_main() {
   if [ -n "$UV_PENDING_SIGNAL" ]; then UV_PENDING_SIGNAL_EXIT=$UV_PENDING_SIGNAL; UV_PENDING_SIGNAL=; uv_on_signal "$UV_PENDING_SIGNAL_EXIT"; fi
   uv_load_delay "$UV_MODDIR/module.conf"
   if [ -n "$UV_DELAY_WARNING" ]; then uv_log WARN "INVALID_DELAY $UV_DELAY_WARNING"; fi
+  UV_TEMP_OFF_L=${UV_TEMP_OFF_L:-0}
+  UV_TEMP_OFF_B=${UV_TEMP_OFF_B:-0}
+  UV_TEMP_OFF_GPU=${UV_TEMP_OFF_GPU:-0}
+  UV_TEMP_LOW_OFF_GPU=${UV_TEMP_LOW_OFF_GPU:-0}
   UV_RESULT=0
   if uv_parse_config "$UV_MODDIR/cpu.conf" cpu; then
     UV_CPU_PROFILE=$UV_PROFILE; UV_CPU_VALID=1
@@ -635,6 +731,11 @@ uv_main() {
     fi
   else
     uv_log INFO 'NO_TARGETS startup delay skipped'
+  fi
+  if ! uv_disable_temperature_compensation; then
+    UV_RESULT=1
+    uv_finish "$UV_RESULT"
+    return "$?"
   fi
   for UV_NEXT_GROUP in gpu cpu_b cpu_l cci; do
     case "$UV_NEXT_GROUP" in
