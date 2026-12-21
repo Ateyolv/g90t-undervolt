@@ -113,7 +113,7 @@ class Mock:
         self.present_at = dict(present_at or {}); self.missing = set(); self.corrupt_next = set()
         self.signal_sent = False; self.shell_pid = None
         self.faults = [dict(f, remaining=f.get('count', 1)) for f in faults]
-        self.paths = {node(r, k): (r, k) for r in ALL_ROLES for k in ('offset', 'margin')}
+        self.paths = {node(r, 'margin'): (r, 'margin') for r in ALL_ROLES}
         self.write_profiles()
         self.request = self.root / 'request'; self.response = self.root / 'response'
         for p in (self.request, self.response): os.mkfifo(p, 0o600)
@@ -185,13 +185,22 @@ class Mock:
             if op == 'read':
                 if mode == 'corrupt' or (role, kind) in self.corrupt_next:
                     self.corrupt_next.discard((role, kind)); return 0, 'BROKEN_READBACK\n'
-                if kind == 'offset': return 0, str(self.state[role]['offset']) + '\n'
                 return 0, f'[{role}] volt clamp:0\n' + ''.join(
                     f'[Opp{i}] aging margin:{v}\n' for i, v in enumerate(self.state[role]['margins']))
             if mode == 'silent': return 0, ''
-            if kind == 'offset': self.state[role]['offset'] = int(value)
-            else: self.state[role]['margins'][index] = int(parts[2])
-            if mode == 'corrupt': self.corrupt_next.add((role, kind))
+            new_value = int(parts[2])
+            if mode == 'corrupt':
+                # An uncertain restore must leave the attempted value
+                # unconfirmed. Corrupt apply writes still update the model so
+                # the rollback path has to restore that attempted OPP.
+                restoring = (new_value == self.initial[role]['margins'][index]
+                             and self.state[role]['margins'][index] != new_value)
+                if not restoring:
+                    self.state[role]['margins'][index] = new_value
+                    e['applied'] = True
+                self.corrupt_next.add((role, kind))
+                return 0, ''
+            self.state[role]['margins'][index] = new_value
             e['applied'] = True
             return 0, ''
         if op == 'now': return 0, str(self.clock) + '\n'
@@ -200,8 +209,13 @@ class Mock:
             if self.disable_at is not None and self.clock >= self.disable_at: (self.module / 'disable').touch()
             if self.signal_at is not None and self.clock >= self.signal_at[0] and not self.signal_sent:
                 self.signal_sent = True
-                os.kill(self.shell_pid, self.signal_at[1])
-                time.sleep(0.02)
+                # Let the pause RPC response reach the shell before sending
+                # the signal. Sending from inside this request can race with
+                # the signal handler's nested log RPC on the same FIFO.
+                timer = threading.Timer(0.02, os.kill,
+                                        args=(self.shell_pid, self.signal_at[1]))
+                timer.daemon = True
+                timer.start()
             return 0, ''
         if op == 'ready': return 1, ''
         if op == 'rotate':

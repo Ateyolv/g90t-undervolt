@@ -7,7 +7,6 @@ uv_now_seconds() {
   printf '%s\n' "${UV_CLOCK_UPTIME%%.*}"
 }
 uv_pause() { sleep 1; }
-uv_system_ready() { [ "$(/system/bin/getprop sys.boot_completed 2>/dev/null)" = 1 ]; }
 uv_read_node() { cat "$1"; }
 uv_write_node() { printf '%s\n' "$2" > "$1"; }
 uv_node_readable() { [ -f "$1" ] && [ -r "$1" ] && [ ! -L "$1" ]; }
@@ -42,13 +41,6 @@ uv_lock_try_create() {
   fi
   UV_LOCK_OWNED=1
   return 0
-}
-uv_lock_owner_is_live() {
-  UV_LOCK_OWNER_PID=$1; UV_LOCK_OWNER_START=$2
-  uv_index "$UV_LOCK_OWNER_PID" && [ "$UV_LOCK_OWNER_PID" -gt 0 ] || return 1
-  uv_index "$UV_LOCK_OWNER_START" || return 1
-  UV_LIVE_START=$(uv_process_start_token "$UV_LOCK_OWNER_PID") || return 1
-  [ "$UV_LIVE_START" = "$UV_LOCK_OWNER_START" ]
 }
 uv_reap_stale_lock() {
   [ "$UV_LOCK" = /dev/.G90T_OPP_Undervolt-opp.lock ] || return 1
@@ -206,7 +198,7 @@ uv_index() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 # Sets UV_PROFILE to canonical key=value lines, UV_ERROR on failure.
 uv_parse_config() {
   UV_PC_FILE=$1; UV_PC_KIND=$2
-  UV_PROFILE=; UV_ERROR=; UV_PC_SEEN='|'; UV_PC_COUNT=0; UV_PC_BYTES=0; UV_PC_FIRST=1
+  UV_PROFILE=; UV_ERROR=; UV_PC_SEEN='|'; UV_PC_COUNT=0; UV_PC_SKIPPED=0; UV_PC_POSITIVE=0; UV_PC_FIRST=1
   if [ ! -f "$UV_PC_FILE" ] || [ ! -r "$UV_PC_FILE" ] || [ -L "$UV_PC_FILE" ]; then
     UV_ERROR="configuration unavailable or symlink: $UV_PC_FILE"; return 1
   fi
@@ -230,14 +222,18 @@ uv_parse_config() {
     esac
     case "$UV_PC_SEEN" in *"|$UV_PC_KEY|"*) UV_ERROR="duplicate key: $UV_PC_KEY"; return 1 ;; esac
     uv_number "$UV_PC_VALUE" || { UV_ERROR="invalid integer: $UV_PC_KEY"; return 1; }
+    # Remember all keys, including skipped rows, so duplicates still fail.
+    UV_PC_SEEN=$UV_PC_SEEN$UV_PC_KEY'|'
     if [ "$UV_PC_KIND" = module ]; then
       if [ "${#UV_NUMBER}" -gt 3 ] || [ "$UV_NUMBER" -lt 20 ] || [ "$UV_NUMBER" -gt 240 ]; then UV_ERROR='START_DELAY outside 20..240'; return 1; fi
     else
-      # Clamp only configured OPP targets, never readback or recovery values.
-      # Sign inspection also handles positive integers wider than shell arithmetic.
-      case "$UV_NUMBER" in -*) ;; *) UV_NUMBER=0 ;; esac
+      # uv_number normalizes -0 and leading zeros. No arithmetic on OPP values.
+      case "$UV_NUMBER" in
+        -*) ;;
+        0) UV_PC_SKIPPED=$((UV_PC_SKIPPED + 1)); continue ;;
+        *) UV_PC_POSITIVE=$((UV_PC_POSITIVE + 1)); continue ;;
+      esac
     fi
-    UV_PC_SEEN=$UV_PC_SEEN$UV_PC_KEY'|'
     UV_PROFILE="$UV_PROFILE$UV_PC_KEY=$UV_NUMBER
 "
     UV_PC_COUNT=$((UV_PC_COUNT + 1))
@@ -247,6 +243,9 @@ uv_parse_config() {
     module) [ "$UV_PC_COUNT" = 1 ] && return 0 ;;
   esac
   UV_ERROR="invalid $UV_PC_KIND configuration ($UV_PC_COUNT entries)"; return 1
+}
+uv_log_profile() {
+  uv_log INFO "CONFIG file=$1 targets=$UV_PC_COUNT skipped_zero=$UV_PC_SKIPPED skipped_positive=$UV_PC_POSITIVE"
 }
 uv_lookup() {
   UV_VALUE=
@@ -275,7 +274,6 @@ uv_role_paths() {
     CCI) UV_DETECTOR=/proc/eem/EEM_DET_CCI ;;
     *) return 1 ;;
   esac
-  UV_OFFSET_NODE=$UV_DETECTOR/eem_offset
   UV_MARGIN_NODE=$UV_DETECTOR/eem_setmargin
 }
 # Read the actual driver table; its OPP count is not hard-coded.
@@ -307,54 +305,57 @@ uv_read_margin() {
   UV_READ_RAW=$(uv_read_node "$UV_MARGIN_NODE") || return 1
   uv_parse_margins "$UV_READ_RAW"
 }
-uv_read_offset() {
-  uv_role_paths "$1" || return 1
-  uv_node_readable "$UV_OFFSET_NODE" || return 1
-  UV_READ_OFFSET=$(uv_read_node "$UV_OFFSET_NODE") || return 1
-  uv_trim "$UV_READ_OFFSET"; uv_number "$UV_TRIMMED"
-}
 uv_snapshot_role() {
   UV_SNAP_ROLE=$1
-  uv_read_offset "$UV_SNAP_ROLE" || return 1
-  UV_SNAP_OFFSET=$UV_NUMBER
   uv_read_margin "$UV_SNAP_ROLE" || return 1
   case "$UV_SNAP_ROLE" in
-    B) UV_SAVE_B_OFFSET=$UV_SNAP_OFFSET; UV_SAVE_B_MARGIN=$UV_MARGIN ;;
-    L) UV_SAVE_L_OFFSET=$UV_SNAP_OFFSET; UV_SAVE_L_MARGIN=$UV_MARGIN ;;
-    GPU) UV_SAVE_GPU_OFFSET=$UV_SNAP_OFFSET; UV_SAVE_GPU_MARGIN=$UV_MARGIN ;;
-    CCI) UV_SAVE_CCI_OFFSET=$UV_SNAP_OFFSET; UV_SAVE_CCI_MARGIN=$UV_MARGIN ;;
+    B) UV_SAVE_B_MARGIN=$UV_MARGIN ;;
+    L) UV_SAVE_L_MARGIN=$UV_MARGIN ;;
+    GPU) UV_SAVE_GPU_MARGIN=$UV_MARGIN ;;
+    CCI) UV_SAVE_CCI_MARGIN=$UV_MARGIN ;;
   esac
 }
 uv_saved_role() {
   case "$1" in
-    B) UV_SAVED_OFFSET=$UV_SAVE_B_OFFSET; UV_SAVED_MARGIN=$UV_SAVE_B_MARGIN ;;
-    L) UV_SAVED_OFFSET=$UV_SAVE_L_OFFSET; UV_SAVED_MARGIN=$UV_SAVE_L_MARGIN ;;
-    GPU) UV_SAVED_OFFSET=$UV_SAVE_GPU_OFFSET; UV_SAVED_MARGIN=$UV_SAVE_GPU_MARGIN ;;
-    CCI) UV_SAVED_OFFSET=$UV_SAVE_CCI_OFFSET; UV_SAVED_MARGIN=$UV_SAVE_CCI_MARGIN ;;
+    B) UV_SAVED_MARGIN=$UV_SAVE_B_MARGIN ;;
+    L) UV_SAVED_MARGIN=$UV_SAVE_L_MARGIN ;;
+    GPU) UV_SAVED_MARGIN=$UV_SAVE_GPU_MARGIN ;;
+    CCI) UV_SAVED_MARGIN=$UV_SAVE_CCI_MARGIN ;;
     *) return 1 ;;
   esac
 }
-uv_make_target() {
-  UV_TARGET_ROLE=$1; UV_TARGET_MARGIN=
-  case "$UV_TARGET_ROLE" in
-    B|L) UV_TARGET_PROFILE=$UV_CPU_PROFILE ;;
-    GPU) UV_TARGET_PROFILE=$UV_GPU_PROFILE ;;
-    CCI) UV_TARGET_PROFILE=$UV_CCI_PROFILE ;;
+uv_plan_role() {
+  UV_PLAN_ROWS=
+  while IFS='=' read -r UV_PLAN_KEY UV_PLAN_VALUE; do
+    case "$UV_PLAN_KEY" in
+      "${1}_OPP_"*)
+        UV_PLAN_ROWS="$UV_PLAN_ROWS${UV_PLAN_KEY#*_OPP_}=$UV_PLAN_VALUE
+"
+        ;;
+    esac
+  done <<UV_PLAN_INPUT
+$2
+UV_PLAN_INPUT
+  [ -n "$UV_PLAN_ROWS" ] || return 0
+  UV_PLAN_SORTED=$(printf '%s' "$UV_PLAN_ROWS" | sort -rn) || return 1
+  [ -n "$UV_PLAN_SORTED" ] || return 1
+  case "$1" in
+    B) UV_PLAN_B=$UV_PLAN_SORTED ;;
+    L) UV_PLAN_L=$UV_PLAN_SORTED ;;
+    GPU) UV_PLAN_GPU=$UV_PLAN_SORTED ;;
+    CCI) UV_PLAN_CCI=$UV_PLAN_SORTED ;;
     *) return 1 ;;
   esac
-  # Configuration order is not trusted; apply the numerically largest OPP first.
-  UV_TARGET_MARGIN=$(
-    while IFS='=' read -r UV_TARGET_KEY UV_TARGET_VALUE; do
-      case "$UV_TARGET_KEY" in
-        "${UV_TARGET_ROLE}_OPP_"*)
-          UV_TARGET_INDEX=${UV_TARGET_KEY#*_OPP_}
-          printf '%s=%s\n' "$UV_TARGET_INDEX" "$UV_TARGET_VALUE"
-          ;;
-      esac
-    done <<UV_TARGET_ROWS | sort -rn
-$UV_TARGET_PROFILE
-UV_TARGET_ROWS
-  )
+  UV_GROUP_ROLES="${UV_GROUP_ROLES:+$UV_GROUP_ROLES }$1"
+}
+uv_select_target() {
+  case "$1" in
+    B) UV_TARGET_MARGIN=$UV_PLAN_B ;;
+    L) UV_TARGET_MARGIN=$UV_PLAN_L ;;
+    GPU) UV_TARGET_MARGIN=$UV_PLAN_GPU ;;
+    CCI) UV_TARGET_MARGIN=$UV_PLAN_CCI ;;
+    *) return 1 ;;
+  esac
 }
 uv_target_exists() {
   UV_TE_TABLE=$1; UV_TE_TARGET=$2
@@ -377,27 +378,15 @@ UV_TM_ROWS
 # Check only the interfaces needed by this group, before any group write.
 # The one delayed retry is shared by all groups in this service run.
 uv_group_interfaces_present() {
-  UV_GI_GROUP=$1
-  case "$UV_GI_GROUP" in
-    cpu) UV_GI_CANDIDATES='B L' ;;
-    cci) UV_GI_CANDIDATES=CCI ;;
-    gpu) UV_GI_CANDIDATES=GPU ;;
-    *) return 1 ;;
-  esac
-  UV_GI_ACTIVE=0
-  for UV_GI_ROLE in $UV_GI_CANDIDATES; do
-    uv_make_target "$UV_GI_ROLE" || return 1
-    [ -n "$UV_TARGET_MARGIN" ] || continue
-    UV_GI_ACTIVE=1
+  for UV_GI_ROLE in $UV_GROUP_ROLES; do
     uv_role_paths "$UV_GI_ROLE" || return 1
-    uv_node_readable "$UV_OFFSET_NODE" && uv_node_readable "$UV_MARGIN_NODE" || return 1
+    uv_node_readable "$UV_MARGIN_NODE" || return 1
   done
-  [ "$UV_GI_ACTIVE" = 1 ] || return 0
   return 0
 }
 uv_wait_for_group_interfaces() {
   UV_WGI_GROUP=$1
-  if uv_group_interfaces_present "$UV_WGI_GROUP"; then return 0; fi
+  if uv_group_interfaces_present; then return 0; fi
   if [ "$UV_INTERFACE_DELAY_USED" = 1 ]; then
     uv_log ERROR "INTERFACE_MISSING group=$UV_WGI_GROUP; one retry already used"
     return 1
@@ -410,126 +399,103 @@ uv_wait_for_group_interfaces() {
     uv_pause || { uv_log ERROR 'INTERFACE_WAIT_FAILED'; return 1; }
     UV_WGI_TICKS=$((UV_WGI_TICKS + 1))
   done
-  if uv_group_interfaces_present "$UV_WGI_GROUP"; then
+  if uv_group_interfaces_present; then
     uv_log INFO "INTERFACES_READY group=$UV_WGI_GROUP retry_elapsed=25"
     return 0
   fi
   uv_log ERROR "INTERFACE_MISSING group=$UV_WGI_GROUP after one 25-second retry"
   return 1
 }
-uv_set_offset_checked() {
-  UV_SO_ROLE=$1; UV_SO_VALUE=$2
-  uv_read_offset "$UV_SO_ROLE" || return 1
-  if [ "$UV_NUMBER" != "$UV_SO_VALUE" ]; then
-    uv_role_paths "$UV_SO_ROLE" || return 1
-    uv_write_node "$UV_OFFSET_NODE" "$UV_SO_VALUE" || return 1
-  fi
-  uv_read_offset "$UV_SO_ROLE" && [ "$UV_NUMBER" = "$UV_SO_VALUE" ]
-}
 uv_set_margin_checked() {
   UV_SM_ROLE=$1; UV_SM_INDEX=$2; UV_SM_VALUE=$3
   uv_read_margin "$UV_SM_ROLE" && uv_lookup "$UV_MARGIN" "$UV_SM_INDEX" || return 1
-  if [ "$UV_VALUE" != "$UV_SM_VALUE" ]; then
-    uv_role_paths "$UV_SM_ROLE" || return 1
-    uv_write_node "$UV_MARGIN_NODE" "setopp $UV_SM_INDEX $UV_SM_VALUE" || return 1
+  [ "$UV_VALUE" != "$UV_SM_VALUE" ] || return 0
+  if [ "$4" = apply ]; then
+    # Only attempted writes belong to this transaction, even after a signal or
+    # a driver error. Recovery uses the original snapshot, never config values.
+    case "$UV_SM_VALUE" in -[1-9]*) ;; *) return 1 ;; esac
+    UV_TXN_TOUCHED="${UV_TXN_TOUCHED}|$UV_SM_ROLE:$UV_SM_INDEX|"
+    UV_GROUP_WRITES=$((UV_GROUP_WRITES + 1))
   fi
+  uv_write_node "$UV_MARGIN_NODE" "setopp $UV_SM_INDEX $UV_SM_VALUE" || return 1
   uv_read_margin "$UV_SM_ROLE" && uv_lookup "$UV_MARGIN" "$UV_SM_INDEX" && [ "$UV_VALUE" = "$UV_SM_VALUE" ]
 }
 
-# Best-effort recovery, followed by complete readback. Restore global offsets
-# only after the original per-OPP margins of the whole group are confirmed.
+# Best-effort recovery of attempted margins, followed by complete table readback.
 uv_restore_group() {
   UV_RESTORE_ROLES=$UV_TXN_ROLES
   [ -n "$UV_RESTORE_ROLES" ] || return 1
   UV_RESTORE_MARGIN_OK=1
-  for UV_RESTORE_ROLE in $UV_RESTORE_ROLES; do uv_set_offset_checked "$UV_RESTORE_ROLE" 0 || :; done
   for UV_RESTORE_ROLE in $UV_RESTORE_ROLES; do
     uv_saved_role "$UV_RESTORE_ROLE" || { UV_RESTORE_MARGIN_OK=0; continue; }
     UV_RESTORE_DATA=$UV_SAVED_MARGIN
     while IFS='=' read -r UV_RESTORE_INDEX UV_RESTORE_VALUE; do
       [ -n "$UV_RESTORE_INDEX" ] || continue
-      uv_set_margin_checked "$UV_RESTORE_ROLE" "$UV_RESTORE_INDEX" "$UV_RESTORE_VALUE" || :
+      case "$UV_TXN_TOUCHED" in
+        *"|$UV_RESTORE_ROLE:$UV_RESTORE_INDEX|"*)
+          if ! uv_set_margin_checked "$UV_RESTORE_ROLE" "$UV_RESTORE_INDEX" "$UV_RESTORE_VALUE" restore; then
+            UV_RESTORE_MARGIN_OK=0
+          fi ;;
+      esac
     done <<UV_RESTORE_ROWS
 $UV_RESTORE_DATA
 UV_RESTORE_ROWS
     if ! uv_read_margin "$UV_RESTORE_ROLE" || [ "$UV_MARGIN" != "$UV_RESTORE_DATA" ]; then UV_RESTORE_MARGIN_OK=0; fi
   done
   UV_RESTORE_OK=$UV_RESTORE_MARGIN_OK
-  if [ "$UV_RESTORE_MARGIN_OK" = 1 ]; then
-    for UV_RESTORE_ROLE in $UV_RESTORE_ROLES; do
-      uv_saved_role "$UV_RESTORE_ROLE" || { UV_RESTORE_OK=0; continue; }
-      uv_set_offset_checked "$UV_RESTORE_ROLE" "$UV_SAVED_OFFSET" || UV_RESTORE_OK=0
-      if ! uv_read_margin "$UV_RESTORE_ROLE" || [ "$UV_MARGIN" != "$UV_SAVED_MARGIN" ]; then UV_RESTORE_OK=0; fi
-    done
-  else
-    for UV_RESTORE_ROLE in $UV_RESTORE_ROLES; do uv_set_offset_checked "$UV_RESTORE_ROLE" 0 || :; done
-  fi
   UV_TXN_ACTIVE=0
   if [ "$UV_RESTORE_OK" = 1 ]; then
-    uv_log WARN "ROLLED_BACK group=$UV_TXN_KIND original margins and offsets confirmed"
+    uv_log WARN "ROLLED_BACK group=$UV_TXN_KIND original margins confirmed; offsets untouched"
     return 0
   fi
-  for UV_RESTORE_ROLE in $UV_RESTORE_ROLES; do uv_set_offset_checked "$UV_RESTORE_ROLE" 0 || :; done
   UV_RECOVERY_FAILED=1
   uv_log ERROR "ROLLBACK_INCOMPLETE group=$UV_TXN_KIND; reboot before further adjustment"
   return 1
 }
 uv_apply_group() {
   UV_GROUP=$1
-  case "$UV_GROUP" in
-    cpu) UV_GROUP_CANDIDATES='B L' ;;
-    cci) UV_GROUP_CANDIDATES=CCI ;;
-    gpu) UV_GROUP_CANDIDATES=GPU ;;
-    *) return 1 ;;
-  esac
   UV_GROUP_ROLES=
-  for UV_GROUP_ROLE in $UV_GROUP_CANDIDATES; do
-    uv_make_target "$UV_GROUP_ROLE" || return 1
-    if [ -n "$UV_TARGET_MARGIN" ]; then UV_GROUP_ROLES="$UV_GROUP_ROLES $UV_GROUP_ROLE"; fi
-  done
+  case "$UV_GROUP" in
+    cpu) uv_plan_role B "$UV_CPU_PROFILE" && uv_plan_role L "$UV_CPU_PROFILE" ;;
+    cci) uv_plan_role CCI "$UV_CPU_PROFILE" ;;
+    gpu) uv_plan_role GPU "$UV_GPU_PROFILE" ;;
+    *) return 1 ;;
+  esac || { uv_log ERROR "PLAN_FAILED group=$UV_GROUP"; return 1; }
   if [ -z "$UV_GROUP_ROLES" ]; then uv_log INFO "SKIPPED_EMPTY group=$UV_GROUP"; return 0; fi
-  # Check interfaces before the group's snapshot/write phase. If the retry still
-  # fails, continue into the existing snapshot path so it reports no writes.
-  uv_wait_for_group_interfaces "$UV_GROUP" || :
+  if uv_disabled; then uv_log WARN "DISABLED before group=$UV_GROUP"; return 2; fi
+  uv_wait_for_group_interfaces "$UV_GROUP" || return "$?"
   # Snapshot the actual table and confirm configured indices before any write.
   for UV_GROUP_ROLE in $UV_GROUP_ROLES; do
     if ! uv_snapshot_role "$UV_GROUP_ROLE"; then
       uv_log ERROR "SNAPSHOT_FAILED group=$UV_GROUP role=$UV_GROUP_ROLE; no group writes performed"
       return 1
     fi
-    uv_make_target "$UV_GROUP_ROLE"
+    uv_select_target "$UV_GROUP_ROLE" || return 1
     if ! uv_target_exists "$UV_MARGIN" "$UV_TARGET_MARGIN"; then
       uv_log ERROR "OPP_NOT_IN_DRIVER group=$UV_GROUP role=$UV_GROUP_ROLE; no group writes performed"
       return 1
     fi
   done
   if uv_disabled; then uv_log WARN "DISABLED before group=$UV_GROUP"; return 1; fi
+  UV_TXN_TOUCHED=; UV_GROUP_WRITES=0
   UV_TXN_KIND=$UV_GROUP; UV_TXN_ROLES=$UV_GROUP_ROLES; UV_TXN_ACTIVE=1; UV_GROUP_FAILED=0
   for UV_GROUP_ROLE in $UV_GROUP_ROLES; do
-    if ! uv_set_offset_checked "$UV_GROUP_ROLE" 0; then
-      uv_log ERROR "OFFSET_ZERO_FAILED group=$UV_GROUP role=$UV_GROUP_ROLE"
-      UV_GROUP_FAILED=1; break
-    fi
+    uv_select_target "$UV_GROUP_ROLE" || { UV_GROUP_FAILED=1; break; }
+    UV_GROUP_TARGET=$UV_TARGET_MARGIN
+    while IFS='=' read -r UV_GROUP_INDEX UV_GROUP_VALUE; do
+      [ -n "$UV_GROUP_INDEX" ] || continue
+      if uv_disabled || ! uv_set_margin_checked "$UV_GROUP_ROLE" "$UV_GROUP_INDEX" "$UV_GROUP_VALUE" apply; then
+        uv_log ERROR "OPP_WRITE_OR_READBACK_FAILED group=$UV_GROUP role=$UV_GROUP_ROLE opp=$UV_GROUP_INDEX target=$UV_GROUP_VALUE"
+        UV_GROUP_FAILED=1; break
+      fi
+    done <<UV_APPLY_ROWS
+$UV_GROUP_TARGET
+UV_APPLY_ROWS
+    [ "$UV_GROUP_FAILED" = 0 ] || break
   done
   if [ "$UV_GROUP_FAILED" = 0 ]; then
     for UV_GROUP_ROLE in $UV_GROUP_ROLES; do
-      uv_make_target "$UV_GROUP_ROLE" || { UV_GROUP_FAILED=1; break; }
-      UV_GROUP_TARGET=$UV_TARGET_MARGIN
-      while IFS='=' read -r UV_GROUP_INDEX UV_GROUP_VALUE; do
-        [ -n "$UV_GROUP_INDEX" ] || continue
-        if uv_disabled || ! uv_set_margin_checked "$UV_GROUP_ROLE" "$UV_GROUP_INDEX" "$UV_GROUP_VALUE"; then
-          uv_log ERROR "OPP_WRITE_OR_READBACK_FAILED group=$UV_GROUP role=$UV_GROUP_ROLE opp=$UV_GROUP_INDEX target=$UV_GROUP_VALUE"
-          UV_GROUP_FAILED=1; break
-        fi
-      done <<UV_APPLY_ROWS
-$UV_GROUP_TARGET
-UV_APPLY_ROWS
-      [ "$UV_GROUP_FAILED" = 0 ] || break
-    done
-  fi
-  if [ "$UV_GROUP_FAILED" = 0 ]; then
-    for UV_GROUP_ROLE in $UV_GROUP_ROLES; do
-      if ! uv_make_target "$UV_GROUP_ROLE" || ! uv_read_margin "$UV_GROUP_ROLE" || ! uv_target_matches "$UV_MARGIN" "$UV_TARGET_MARGIN" || ! uv_read_offset "$UV_GROUP_ROLE" || [ "$UV_NUMBER" != 0 ]; then
+      if ! uv_select_target "$UV_GROUP_ROLE" || ! uv_read_margin "$UV_GROUP_ROLE" || ! uv_target_matches "$UV_MARGIN" "$UV_TARGET_MARGIN"; then
         uv_log ERROR "FINAL_READBACK_FAILED group=$UV_GROUP role=$UV_GROUP_ROLE"
         UV_GROUP_FAILED=1; break
       fi
@@ -537,7 +503,7 @@ UV_APPLY_ROWS
   fi
   if [ "$UV_GROUP_FAILED" != 0 ]; then uv_restore_group || :; return 1; fi
   UV_TXN_ACTIVE=0
-  uv_log INFO "APPLIED group=$UV_GROUP global_offset=0 opp_targets_confirmed"
+  uv_log INFO "APPLIED group=$UV_GROUP opp_targets_confirmed opp_writes=$UV_GROUP_WRITES"
   return 0
 }
 
@@ -554,9 +520,8 @@ uv_init() {
   UV_LOCK_OWNED=0; UV_LOCK_TOKEN=; UV_TXN_ACTIVE=0; UV_TXN_KIND=; UV_RECOVERY_FAILED=0
   UV_INTERFACE_DELAY_USED=0
   UV_PENDING_SIGNAL=; UV_LOG_ROTATING=0
-  UV_CPU_PROFILE=; UV_GPU_PROFILE=; UV_CCI_PROFILE=
-  UV_CPU_VALID=0; UV_GPU_VALID=0; UV_CCI_VALID=0
-  UV_READY_TIMEOUT=300
+  UV_CPU_PROFILE=; UV_GPU_PROFILE=
+  UV_CPU_VALID=0; UV_GPU_VALID=0
   return 0
 }
 uv_wait_for_start() {
@@ -637,41 +602,45 @@ uv_main() {
     printf '%s\n' 'LOG_ROTATION_FAILED: existing log preserved; continuing without file logging' >&2
   fi
   UV_LOG_ROTATING=0
-  uv_log INFO 'G90T_OPP_Undervolt v1.7.0 service started; no legacy DEX'
+  uv_log INFO 'G90T_OPP_Undervolt v1.8.1 service started; zero OPP values skipped'
   if [ -n "$UV_PENDING_SIGNAL" ]; then UV_PENDING_SIGNAL_EXIT=$UV_PENDING_SIGNAL; UV_PENDING_SIGNAL=; uv_on_signal "$UV_PENDING_SIGNAL_EXIT"; fi
   uv_load_delay "$UV_MODDIR/module.conf"
   if [ -n "$UV_DELAY_WARNING" ]; then uv_log WARN "INVALID_DELAY $UV_DELAY_WARNING"; fi
   UV_RESULT=0
   if uv_parse_config "$UV_MODDIR/cpu.conf" cpu; then
     UV_CPU_PROFILE=$UV_PROFILE; UV_CPU_VALID=1
-    UV_CCI_PROFILE=$UV_CPU_PROFILE; UV_CCI_VALID=1
+    uv_log_profile cpu.conf
   else
     uv_log ERROR "INVALID_CPU_CONFIG $UV_ERROR"; UV_RESULT=1
   fi
   if uv_parse_config "$UV_MODDIR/gpu.conf" gpu; then
     UV_GPU_PROFILE=$UV_PROFILE; UV_GPU_VALID=1
+    uv_log_profile gpu.conf
   else
     uv_log ERROR "INVALID_GPU_CONFIG $UV_ERROR"; UV_RESULT=1
   fi
-  if [ "$UV_CPU_VALID" = 0 ] && [ "$UV_GPU_VALID" = 0 ] && [ "$UV_CCI_VALID" = 0 ]; then uv_finish 1; return "$?"; fi
-  uv_wait_for_start
-  UV_WAIT_RC=$?
-  if [ "$UV_WAIT_RC" != 0 ]; then uv_finish "$UV_WAIT_RC"; return "$?"; fi
-  # Logging errors are reported, but do not add a new voltage-apply gate.
-  if [ "$UV_LOG_FAILED" != 0 ]; then
-    printf '%s\n' 'LOG_UNAVAILABLE: continuing configured OPP writes; final status will report logging errors' >&2
+  if [ -n "$UV_CPU_PROFILE$UV_GPU_PROFILE" ]; then
+    uv_wait_for_start
+    UV_WAIT_RC=$?
+    if [ "$UV_WAIT_RC" != 0 ]; then uv_finish "$UV_WAIT_RC"; return "$?"; fi
+    if [ "$UV_LOG_FAILED" != 0 ]; then
+      printf '%s\n' 'LOG_UNAVAILABLE: continuing configured OPP writes; final status will report logging errors' >&2
+    fi
+  else
+    uv_log INFO 'NO_TARGETS startup delay skipped'
   fi
-  if [ "$UV_GPU_VALID" = 1 ]; then uv_apply_group gpu || UV_RESULT=1; fi
-  if [ "$UV_RECOVERY_FAILED" = 1 ]; then
-    uv_log ERROR 'ABORT_REMAINING_GROUPS: recovery incomplete'
-    uv_finish 1; return "$?"
-  fi
-  if [ "$UV_CPU_VALID" = 1 ]; then uv_apply_group cpu || UV_RESULT=1; fi
-  if [ "$UV_RECOVERY_FAILED" = 1 ]; then
-    uv_log ERROR 'ABORT_REMAINING_GROUPS: recovery incomplete'
-    uv_finish 1; return "$?"
-  fi
-  if [ "$UV_CCI_VALID" = 1 ]; then uv_apply_group cci || UV_RESULT=1; fi
+  for UV_NEXT_GROUP in gpu cpu cci; do
+    case "$UV_NEXT_GROUP" in
+      gpu) [ "$UV_GPU_VALID" = 1 ] || continue ;;
+      cpu|cci) [ "$UV_CPU_VALID" = 1 ] || continue ;;
+    esac
+    uv_apply_group "$UV_NEXT_GROUP" || UV_RESULT=1
+    if [ "$UV_RECOVERY_FAILED" = 1 ]; then
+      uv_log ERROR 'ABORT_REMAINING_GROUPS: recovery incomplete'
+      break
+    fi
+    if uv_disabled; then UV_RESULT=1; break; fi
+  done
   uv_finish "$UV_RESULT"
   return "$?"
 }

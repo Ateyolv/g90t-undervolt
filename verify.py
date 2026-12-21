@@ -61,10 +61,10 @@ def check_release_metadata() -> None:
     expected = {
         'id': 'G90T_OPP_Undervolt',
         'name': 'G90T降压',
-        'version': '1.7.0',
-        'versionCode': '107000',
+        'version': '1.8.1',
+        'versionCode': '108001',
         'author': '随风二改',
-        'description': 'G90T/MT6785 CPU、CCI与GPU逐OPP调压。应用前检查本组接口，缺失时仅延迟25秒重试一次；默认按OPP15→0，流程为GPU→CPU→CCI。cpu.conf包含大小核及CCI，CCI默认启用；小核与CCI共用VPROC2电轨，实际电压由VPROC2决定。OPP填写0或负整数，正整数应用时按0处理。启动默认延时60秒，日志：/storage/emulated/0/降压日志.log，每次运行轮换并保留.1备份。',
+        'description': 'G90T/MT6785 逐档降压。只应用负整数，0 和正整数跳过，保留该档 margin。模块全程不读取或修改 eem_offset。默认全 0，不访问调压节点。GPU→CPU→CCI，OPP15→0。小核与 CCI 共用 VPROC2。默认延时 60 秒，缺接口最多再等 25 秒。日志：/storage/emulated/0/降压日志.log，保留 .1 备份。',
     }
     lines = (ROOT / 'module/module.prop').read_text(encoding='utf-8').splitlines()
     require(len(lines) == len(expected) and dict(line.split('=', 1) for line in lines) == expected,
@@ -74,29 +74,32 @@ def check_release_metadata() -> None:
     cpu = (ROOT / 'module/cpu.conf').read_text(encoding='utf-8')
     gpu = (ROOT / 'module/gpu.conf').read_text(encoding='utf-8')
     for text in (cpu, gpu):
-        require('只填写 0 或负整数' in text and '正整数按 0 应用' in text,
-                'Configuration must explain nonpositive OPP targets')
+        require('只填写 0 或负整数' in text and '0 表示跳过' in text and '正整数也跳过' in text,
+                'Configuration must explain skipped zero and positive OPPs')
         require('不是毫伏' in text and '未配置档位保留当前 margin' in text,
                 'Configuration must explain margin units and omitted OPPs')
     require('小核与 CCI 共用 VPROC2 电轨，实际电压由 VPROC2 决定' in cpu,
             'CPU configuration must explain the shared VPROC2 rail')
-    require('CCI 默认启用' in cpu,
-            'CPU configuration must explain enabled CCI defaults')
+    require('CCI 默认全 0，整组跳过' in cpu,
+            'CPU configuration must explain skipped CCI defaults')
     cpu_rows = re.findall(r'^((?:B|L|CCI)_OPP_\d+)=(.*)$', cpu, re.MULTILINE)
     gpu_rows = re.findall(r'^(GPU_OPP_\d+)=(.*)$', gpu, re.MULTILINE)
     defaults = {f'{role}_OPP_{i}': '0' for role in ('B', 'L', 'CCI', 'GPU') for i in range(16)}
     rows = cpu_rows + gpu_rows
     require(len(cpu_rows) == 48 and len(gpu_rows) == 16 and dict(rows) == defaults,
-            'Shipped defaults must enable all 64 zero OPP targets, including CCI in cpu.conf')
+            'Shipped defaults must keep all 64 OPP rows at zero, including CCI in cpu.conf')
     expected_cpu_order = [f'{role}_OPP_{i}' for role in ('B', 'L', 'CCI')
                           for i in range(15, -1, -1)]
     expected_gpu_order = [f'GPU_OPP_{i}' for i in range(15, -1, -1)]
     require([key for key, _ in cpu_rows] == expected_cpu_order
             and [key for key, _ in gpu_rows] == expected_gpu_order,
             'Shipped default rows must be ordered from OPP15 down to OPP0')
-    require('uv_wait_for_group_interfaces' in (ROOT / 'module/lib/uv.sh').read_text(encoding='utf-8')
-            and 'sort -rn' in (ROOT / 'module/lib/uv.sh').read_text(encoding='utf-8'),
+    library_text = (ROOT / 'module/lib/uv.sh').read_text(encoding='utf-8')
+    require('uv_wait_for_group_interfaces' in library_text and 'sort -rn' in library_text,
             'Runtime must precheck interfaces and numerically sort OPP targets descending')
+    require('eem_offset' not in library_text and 'uv_read_offset' not in library_text
+            and 'uv_set_offset' not in library_text,
+            'Runtime must not access or modify global eem_offset')
     require('cup.conf' not in pack.MODULE_FILES and not (ROOT / 'module/cup.conf').exists(),
             'Separate CCI configuration must not be packaged or left in module sources')
     for name in pack.MODULE_FILES:
@@ -206,7 +209,7 @@ def main() -> int:
     started = time.monotonic()
     report = ROOT / 'verification.txt'
     transcript = [
-        'G90T降压 1.7.0：真实软件验收记录',
+        'G90T降压 1.8.1：真实软件验收记录',
         'UTC: ' + datetime.now(timezone.utc).isoformat(),
         'Python: ' + platform.python_version(),
         'Platform: ' + platform.platform(),
@@ -221,7 +224,7 @@ def main() -> int:
             ast.parse((ROOT / relative).read_text(encoding='utf-8'), filename=relative)
         transcript.append(f'PASS Python syntax: {len(python_sources)} source files')
         check_release_metadata()
-        metadata_status = 'PASS 1.7.0 metadata, interface retry, descending OPP defaults, GPU→CPU→CCI order, shared VPROC2 comments and 64 enabled zero defaults'
+        metadata_status = 'PASS 1.8.1 metadata, interface retry, descending OPP defaults, GPU→CPU→CCI order, shared VPROC2 comments and 64 skipped zero defaults'
         transcript.append(metadata_status)
         print(metadata_status, flush=True)
         for relative in ('service.sh', 'lib/uv.sh', 'customize.sh',

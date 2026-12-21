@@ -174,14 +174,15 @@ class Installation(unittest.TestCase):
             self.assertIn(f'perm|{self.stage / name}|0|0|{mode}', calls)
         self.assertFalse(any(line.startswith(('cp|', 'cat|')) for line in calls))
         self.assert_no_cup_installed()
-        self.assertIn('v1.7.0', result.stdout)
-        self.assertIn('CPU/GPU/CCI 默认 margin 为 0', result.stdout)
+        self.assertIn('v1.8.1', result.stdout)
+        self.assertIn('新装默认全 0，整组跳过。', result.stdout)
         self.assertNotIn('cup.conf', result.stdout)
 
-    def test_three_config_upgrade_preserves_values_and_enables_default_cci(self):
+    def test_three_config_upgrade_preserves_values_and_appends_skipped_cci(self):
         expected = self.old_configs()
         self.assertEqual(set(expected), set(CONFIGS))
-        self.install()
+        result = self.install()
+        self.assertIn('已在 cpu.conf 追加 16 条 CCI 默认值 0，全部跳过。', result.stdout)
         cpu = (self.stage / 'cpu.conf').read_bytes()
         self.assertTrue(cpu.startswith(expected['cpu.conf'] + b'\n'))
         self.assert_default_cci(cpu)

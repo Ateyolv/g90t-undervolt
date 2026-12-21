@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Behavioral acceptance using only temporary FIFO-backed virtual EEM nodes."""
 from pathlib import Path
-import copy
 import shlex
 import subprocess
 import sys
@@ -30,7 +29,7 @@ class Acceptance(unittest.TestCase):
         m.write_profiles(TARGET, delay)
 
     def assert_targets(self, m, roles=ROLES):
-        for role in roles: self.assertEqual(m.state[role], {'offset': 0, 'margins': TARGET[role]})
+        for role in roles: self.assertEqual(m.state[role], {'offset': m.initial[role]['offset'], 'margins': TARGET[role]})
 
     def assert_original(self, m, roles):
         for role in roles: self.assertEqual(m.state[role], m.initial[role])
@@ -42,39 +41,35 @@ class Acceptance(unittest.TestCase):
         m = self.mock(); r = m.run(source_only=True)
         self.assertEqual(r.stdout, 'SOURCE_ONLY_OK'); self.assertEqual(m.events, [])
 
-    def test_shipped_defaults_zero_delay60(self):
-        m = self.mock()
+    def test_shipped_zero_defaults_skip_all_nodes_and_startup_delay(self):
+        m = self.mock(offsets={**OFFSETS, 'CCI': -7}, margins={**MARGINS, 'CCI': [-10] * 16})
+        m.missing.update(m.paths)
         for file in ('cpu.conf', 'gpu.conf', 'module.conf'):
             (m.module / file).write_bytes((ROOT / 'module' / file).read_bytes())
         self.run_case(m)
-        self.assertEqual(m.clock, 60); self.assertEqual(m.writes, [])
-        for role in ALL_ROLES: self.assertEqual(m.state[role]['margins'], [0] * 16)
-        self.assertIn('APPLIED group=cci ', m.log)
-        self.assertIn('G90T_OPP_Undervolt v1.7.0 service started', m.log)
+        self.assertEqual(m.clock, 0)
+        self.assertEqual(m.state, m.initial)
+        self.assertFalse([e for e in m.events if e['op'] in ('readable', 'read', 'write', 'pause')])
+        for group in ('gpu', 'cpu', 'cci'):
+            self.assertIn(f'SKIPPED_EMPTY group={group}', m.log)
+        self.assertIn('NO_TARGETS', m.log)
+        self.assertIn('G90T_OPP_Undervolt v1.8.1 service started', m.log)
 
-    def test_all48_independent_absolute_targets_and_global0(self):
-        m = self.mock(offsets=OFFSETS); self.targets(m); self.run_case(m)
+    def test_all48_margin_targets_keep_offsets_and_never_access_offset_nodes(self):
+        m = self.mock(offsets=OFFSETS); self.targets(m)
+        m.missing.update(node(role, 'offset') for role in ALL_ROLES)
+        self.run_case(m)
         self.assert_targets(m)
         writes = [e for e in m.writes if e['kind'] == 'margin']
         self.assertEqual(len(writes), 48)
         self.assertEqual({(e['role'], e['index'], int(e['value'].split()[2])) for e in writes},
                          {(r, i, TARGET[r][i]) for r in ROLES for i in range(16)})
-        for roles in (('B', 'L'), ('GPU',)):
-            first = min(e['seq'] for e in m.writes if e['role'] in roles)
-            before = {(e.get('role'), e.get('kind')) for e in m.events if e['seq'] < first and e['op'] == 'read'}
-            for role in roles:
-                self.assertIn((role, 'margin'), before); self.assertIn((role, 'offset'), before)
-            first_margin = min(e['seq'] for e in writes if e['role'] in roles)
-            for role in roles:
-                self.assertTrue(any(e['role'] == role and e['kind'] == 'offset' and e['value'] == '0'
-                                    and e['seq'] < first_margin for e in m.writes))
+        self.assertFalse([e for e in m.events if e.get('kind') == 'offset'])
 
-    def test_default_configs_apply_gpu_cpu_cci_and_each_opp_descending(self):
-        initial_margins = {**MARGINS, 'CCI': [-10] * 16}
-        initial_offsets = {**OFFSETS, 'CCI': -7}
-        m = self.mock(offsets=initial_offsets, margins=initial_margins)
-        for file in ('cpu.conf', 'gpu.conf', 'module.conf'):
-            (m.module / file).write_bytes((ROOT / 'module' / file).read_bytes())
+    def test_active_targets_apply_gpu_cpu_cci_and_each_opp_descending(self):
+        m = self.mock()
+        m.write_profiles({role: [-100 - i for i in range(16)] for role in ALL_ROLES})
+        (m.module / 'module.conf').write_bytes((ROOT / 'module/module.conf').read_bytes())
         self.run_case(m)
         margin_writes = [e for e in m.writes if e['kind'] == 'margin']
         expected = [('GPU', i) for i in range(15, -1, -1)]
@@ -85,7 +80,7 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(m.clock, 60)
 
     def test_missing_gpu_interface_waits_once_then_applies_when_available(self):
-        path = node('GPU', 'offset')
+        path = node('GPU', 'margin')
         m = self.mock(offsets=OFFSETS, margins=MARGINS, present_at={path: 43})
         self.targets(m)
         self.run_case(m)
@@ -99,36 +94,38 @@ class Acceptance(unittest.TestCase):
     def test_missing_interface_still_missing_after_single_retry_never_writes_that_group(self):
         m = self.mock(offsets=OFFSETS, margins=MARGINS)
         self.targets(m)
-        m.missing.add(node('GPU', 'offset'))
+        m.missing.add(node('GPU', 'margin'))
         self.run_case(m, False)
         self.assertEqual(m.clock, 45)
         self.assert_original(m, ('GPU',))
         self.assert_targets(m, ('B', 'L'))
         self.assertTrue(any(e['role'] == 'B' and e['kind'] == 'margin' for e in m.writes))
         self.assertIn('INTERFACE_MISSING group=gpu after one 25-second retry', m.log)
-        self.assertIn('SNAPSHOT_FAILED group=gpu', m.log)
+        self.assertNotIn('SNAPSHOT_FAILED group=gpu', m.log)
+        self.assertFalse([e for e in m.events if e.get('role') == 'GPU' and e['op'] in ('read', 'write')])
 
     def test_only_one_interface_retry_is_shared_across_groups(self):
         m = self.mock(offsets=OFFSETS, margins=MARGINS)
         self.targets(m)
-        for role, kind in (('GPU', 'offset'), ('B', 'margin'), ('CCI', 'offset')):
+        for role, kind in (('GPU', 'margin'), ('B', 'margin'), ('CCI', 'margin')):
             m.missing.add(node(role, kind))
         self.run_case(m, False)
         self.assertEqual(m.clock, 45)
         self.assertEqual(m.log.count('delaying=25 seconds once'), 1)
-        self.assertFalse([e for e in m.writes if e.get('role') in ('GPU', 'B', 'L', 'CCI')])
+        self.assertFalse([e for e in m.events if e['op'] in ('read', 'write')])
+        self.assertNotIn('SNAPSHOT_FAILED', m.log)
 
     def test_interface_wait_stops_when_module_disabled(self):
         m = self.mock(offsets=OFFSETS, margins=MARGINS, disable_at=27)
         self.targets(m)
-        m.missing.add(node('GPU', 'offset'))
+        m.missing.add(node('GPU', 'margin'))
         self.run_case(m, False)
         self.assertEqual(m.clock, 27)
         self.assertEqual(m.writes, [])
         self.assertIn('DISABLED during interface wait group=gpu', m.log)
 
     def test_interface_that_appears_after_25_seconds_is_not_retried(self):
-        path = node('GPU', 'offset')
+        path = node('GPU', 'margin')
         m = self.mock(offsets=OFFSETS, margins=MARGINS, present_at={path: 46})
         self.targets(m)
         self.run_case(m, False)
@@ -146,7 +143,7 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(len(m.writes), old); self.assert_targets(m)
         self.assertEqual(m.backup_log, first_log)
         self.assertEqual(second_log.count('FINAL_EXIT=0'), 1)
-        self.assertIn('service started; no legacy DEX', second_log)
+        self.assertIn('service started; zero OPP values skipped', second_log)
         self.run_case(m)
         self.assertEqual(m.backup_log, second_log)
         self.assertEqual(m.log.count('FINAL_EXIT=0'), 1)
@@ -173,7 +170,7 @@ class Acceptance(unittest.TestCase):
         m = self.mock(log_fail_count=1); self.targets(m); r = self.run_case(m, False)
         self.assert_targets(m)
         self.assertIn('LOG_UNAVAILABLE', r.stderr)
-        self.assertNotIn('service started; no legacy DEX', m.log)
+        self.assertNotIn('service started; zero OPP values skipped', m.log)
         self.assertNotIn('FINAL_EXIT=', m.log)
 
     def test_rotation_failure_preserves_old_log_and_continues_without_file_log(self):
@@ -219,7 +216,7 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(r.returncode, 143, r.stderr)
         self.assertIn('INTERRUPTED signal=15', r.stderr)
         self.assertIn('FINAL_EXIT=143 signal=15', r.stderr)
-        self.assertIn('G90T_OPP_Undervolt v1.7.0 service started', m.log)
+        self.assertIn('G90T_OPP_Undervolt v1.8.1 service started', m.log)
         self.assertNotIn('START_DELAY=', m.log)
         self.assertFalse(m.locked)
 
@@ -231,14 +228,16 @@ class Acceptance(unittest.TestCase):
         m = self.mock(disable_at=7); self.targets(m); self.run_case(m, False)
         self.assertEqual(m.clock, 7); self.assertEqual(m.writes, [])
 
-    def test_incomplete_cpu_recovery_stops_gpu(self):
+    def test_incomplete_cpu_recovery_stops_cci(self):
         m = self.mock(offsets=OFFSETS, margins=MARGINS, faults=[
             {'op':'write','role':'L','kind':'margin','index':7,'mode':'fail'},
             {'op':'write','role':'B','kind':'margin','index':0,'value':'setopp 0 -7','mode':'fail'}])
         self.targets(m); self.run_case(m, False)
         self.assertIn('ROLLBACK_INCOMPLETE', m.log)
         self.assertFalse(any(e.get('role') == 'CCI' for e in m.events))
-        self.assertEqual(m.state['B']['offset'], 0); self.assertEqual(m.state['L']['offset'], 0)
+        self.assertEqual(m.state['B']['offset'], m.initial['B']['offset'])
+        self.assertEqual(m.state['L']['offset'], m.initial['L']['offset'])
+        self.assertFalse([e for e in m.events if e.get('kind') == 'offset'])
         self.assert_targets(m, ('GPU',))
 
 
@@ -272,19 +271,27 @@ for kind, value in INVALID_DELAYS.items(): register('delay_fallback_' + kind, in
 
 def partial_case(count):
     def test(self):
-        old = {r: [-7-j] * count for j, r in enumerate(ROLES)}
+        old = {r: [-7 - j] * count for j, r in enumerate(ROLES)}
         m = self.mock(count=count, offsets=OFFSETS, margins=old)
-        changes = {'B': {0:17, count-1:-51}, 'L': {count//2:100000000}, 'GPU': {0:-123456789,count-1:5}}
-        for name, roles in (('cpu.conf',('B','L')), ('gpu.conf',('GPU',))):
-            (m.module/name).write_text(''.join(f'{r}_OPP_{i}={v}\n' for r in roles for i,v in changes[r].items()))
+        changes = {'B': {0: 17, 1: 0, count - 1: -51, count: 0},
+                   'L': {0: '-000', count // 2: 100000000},
+                   'GPU': {0: -123456789, 1: 0, count - 1: 5}}
+        m.missing.update(node(role, 'offset') for role in ALL_ROLES)
+        for name, roles in (('cpu.conf', ('B', 'L')), ('gpu.conf', ('GPU',))):
+            (m.module / name).write_text(''.join(f'{r}_OPP_{i}={v}\n'
+                                                   for r in roles for i, v in changes[r].items()))
         self.run_case(m)
-        for r in ROLES:
-            expected = old[r].copy()
-            for i,v in changes[r].items(): expected[i]=min(v, 0)
-            self.assertEqual(m.state[r], {'offset':0,'margins':expected})
-        self.assertEqual(len([e for e in m.writes if e['kind']=='margin']), 5)
+        self.assertEqual(m.clock, 20)
+        self.assert_original(m, ('L',))
+        self.assertFalse([e for e in m.events if e.get('role') == 'L'])
+        for role, index in (('B', count - 1), ('GPU', 0)):
+            expected = old[role].copy()
+            expected[index] = changes[role][index]
+            self.assertEqual(m.state[role], {'offset': m.initial[role]['offset'], 'margins': expected})
+        self.assertEqual([(e['role'], e['index']) for e in m.writes if e['kind'] == 'margin'],
+                         [('GPU', 0), ('B', count - 1)])
     return test
-for count in (8, 20): register(f'dynamic_{count}_opps_partial_nonpositive_targets', partial_case(count))
+for count in (8, 20): register(f'dynamic_{count}_opps_partial_negative_targets', partial_case(count))
 
 
 def invalid_profile_case(group, kind):
@@ -311,33 +318,34 @@ for group in ('cpu','gpu'):
         register(f'{group}_invalid_{kind}_isolated', invalid_profile_case(group,kind))
 
 
-def fault_case(group, kind, mode):
+def fault_case(group, mode):
     def test(self):
         role = 'L' if group=='cpu' else 'GPU'
-        fault = {'op':'write','role':role,'kind':kind,'mode':mode}
-        if kind=='margin': fault['index']=7
+        fault = {'op':'write','role':role,'kind':'margin','mode':mode,'index':7}
         m = self.mock(offsets=OFFSETS,margins=MARGINS,faults=[fault]); self.targets(m); self.run_case(m,False)
         bad = ('B','L') if group=='cpu' else ('GPU',)
         good = ('GPU',) if group=='cpu' else ('B','L')
         self.assert_original(m,bad); self.assert_targets(m,good)
+        self.assertFalse([e for e in m.events if e.get('kind') == 'offset'])
         self.assertIn(f'ROLLED_BACK group={group}',m.log); self.assertNotIn('ROLLBACK_INCOMPLETE',m.log)
         self.assertTrue(all(f['remaining']==0 for f in m.faults))
     return test
 for group in ('cpu','gpu'):
-    for kind in ('offset','margin'):
-        for mode in ('fail','silent','corrupt'): register(f'{group}_{kind}_{mode}_restored',fault_case(group,kind,mode))
+    for mode in ('fail','silent','corrupt'): register(f'{group}_margin_{mode}_restored',fault_case(group,mode))
 
 
-def missing_node_case(group, kind):
+def missing_node_case(group):
     def test(self):
         role='L' if group=='cpu' else 'GPU'
-        m=self.mock(offsets=OFFSETS,margins=MARGINS); self.targets(m); m.missing.add(node(role,kind)); self.run_case(m,False)
+        m=self.mock(offsets=OFFSETS,margins=MARGINS); self.targets(m); m.missing.add(node(role,'margin')); self.run_case(m,False)
         bad=('B','L') if group=='cpu' else ('GPU',); good=('GPU',) if group=='cpu' else ('B','L')
         self.assert_original(m,bad); self.assert_targets(m,good)
-        self.assertFalse(any(e['role'] in bad for e in m.writes))
+        self.assertFalse([e for e in m.events if e.get('role') in bad and e['op'] in ('read', 'write')])
+        self.assertFalse([e for e in m.events if e.get('kind') == 'offset'])
+        self.assertNotIn(f'SNAPSHOT_FAILED group={group}', m.log)
     return test
 for group in ('cpu','gpu'):
-    for kind in ('offset','margin'): register(f'{group}_{kind}_missing_no_partial_write',missing_node_case(group,kind))
+    register(f'{group}_margin_missing_no_partial_write',missing_node_case(group))
 
 class Results(unittest.TextTestResult):
     def addSuccess(self,test):

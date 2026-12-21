@@ -1,0 +1,70 @@
+name: Build and release G90T降压
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to rebuild, such as v1.8.1
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Verify and package the Magisk module
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && github.ref || inputs.tag }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Verify the version tag
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RELEASE_TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "Expected a semantic version tag beginning with v, got $RELEASE_TAG" >&2; exit 1 ;;
+          esac
+          version="${RELEASE_TAG#v}"
+          module_version="$(sed -n 's/^version=//p' module/module.prop)"
+          build_version="$(sed -n "s/^VERSION = '\([^']*\)'/\1/p" build.py)"
+          [ "$module_version" = "$version" ] || { echo "module.prop version mismatch" >&2; exit 1; }
+          [ "$build_version" = "$version" ] || { echo "build.py version mismatch" >&2; exit 1; }
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Run acceptance tests and build reproducible archives
+        run: python3 verify.py --output "dist/v${{ steps.version.outputs.version }}"
+
+      - name: Keep the verification transcript as a release asset
+        run: cp verification.txt "dist/v${{ steps.version.outputs.version }}/G90T_OPP_Undervolt-v${{ steps.version.outputs.version }}-verification.txt"
+
+      - name: List release assets
+        run: |
+          set -euo pipefail
+          ls -l "dist/v${{ steps.version.outputs.version }}"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          assets=(dist/v${{ steps.version.outputs.version }}/*)
+          gh release create "$RELEASE_TAG" "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "G90T降压 ${{ steps.version.outputs.version }}" \
+            --generate-notes

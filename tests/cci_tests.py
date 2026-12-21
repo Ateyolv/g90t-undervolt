@@ -39,7 +39,7 @@ class CciAcceptance(unittest.TestCase):
 
     def assert_targets(self, m, roles=ALL_ROLES):
         for role in roles:
-            self.assertEqual(m.state[role], {'offset': 0, 'margins': TARGET[role]})
+            self.assertEqual(m.state[role], {'offset': m.initial[role]['offset'], 'margins': TARGET[role]})
 
     def assert_original(self, m, roles):
         for role in roles:
@@ -62,15 +62,14 @@ class CciAcceptance(unittest.TestCase):
         self.assertFalse((m.module / 'cup.conf').exists())
         self.assertNotIn('CCI_OPP_', (m.module / 'cpu.conf').read_text())
         self.assertEqual(set(m.state), set(ALL_ROLES))
-        for kind, name in (('offset', 'eem_offset'), ('margin', 'eem_setmargin')):
-            path = node('CCI', kind)
-            self.assertEqual(path, '/proc/eem/EEM_DET_CCI/' + name)
-            self.assertEqual(m.paths[path], ('CCI', kind))
+        path = node('CCI', 'margin')
+        self.assertEqual(path, '/proc/eem/EEM_DET_CCI/eem_setmargin')
+        self.assertEqual(m.paths[path], ('CCI', 'margin'))
         result = m.run(source_only=True)
         self.assertEqual(result.stdout, 'SOURCE_ONLY_OK')
         self.assertEqual(m.events, [])
 
-    def test_independent_absolute_targets_snapshot_readback_and_group_order(self):
+    def test_margin_only_snapshots_readback_and_group_order(self):
         m = self.mock(offsets=OFFSETS, margins=MARGINS)
         self.targets(m)
         self.run_case(m)
@@ -83,18 +82,19 @@ class CciAcceptance(unittest.TestCase):
         first = cci_writes[0]['seq']
         snapshot = {(e.get('role'), e.get('kind')) for e in m.events[:first]
                     if e['op'] == 'read'}
-        self.assertTrue({('CCI', 'offset'), ('CCI', 'margin')} <= snapshot)
-        self.assertEqual((cci_writes[0]['kind'], cci_writes[0]['value']), ('offset', '0'))
+        self.assertIn(('CCI', 'margin'), snapshot)
+        self.assertEqual(cci_writes[0]['kind'], 'margin')
+        self.assertFalse([e for e in m.events if e.get('kind') == 'offset'])
         applied = next(e['seq'] for e in m.events if e['op'] == 'log'
                        and 'APPLIED group=cci ' in e['value'])
         for pos, event in enumerate(cci_writes):
             end = cci_writes[pos + 1]['seq'] if pos + 1 < len(cci_writes) else applied
             self.assertTrue(any(e['op'] == 'read' and e.get('role') == 'CCI'
-                                and e.get('kind') == event['kind'] and e.get('status') == 0
+                                and e.get('kind') == 'margin' and e.get('status') == 0
                                 for e in m.events[event['seq'] + 1:end]))
         final_reads = {e.get('kind') for e in m.events[cci_writes[-1]['seq'] + 1:applied]
                        if e['op'] == 'read' and e.get('role') == 'CCI'}
-        self.assertEqual(final_reads, {'offset', 'margin'})
+        self.assertEqual(final_reads, {'margin'})
         cpu_done = next(e['seq'] for e in m.events if e['op'] == 'log'
                         and 'APPLIED group=cpu ' in e['value'])
         gpu_done = next(e['seq'] for e in m.events if e['op'] == 'log'
@@ -118,15 +118,15 @@ class CciAcceptance(unittest.TestCase):
         self.assertEqual(m.backup_log, previous)
         self.assertEqual(m.log.count('FINAL_EXIT=0'), 1)
 
-    def test_matching_margins_still_clear_nonzero_offset(self):
+    def test_matching_margins_preserve_nonzero_offset_without_writes(self):
         m = self.mock(offsets={'CCI': -19}, margins={'CCI': TARGET['CCI']})
         self.cci_only(m)
         self.run_case(m)
-        self.assert_targets(m, ('CCI',))
-        self.assertEqual([(e['role'], e['kind'], e['value']) for e in m.writes],
-                         [('CCI', 'offset', '0')])
+        self.assertEqual(m.state['CCI'], m.initial['CCI'])
+        self.assertEqual(m.writes, [])
+        self.assertFalse([e for e in m.events if e.get('kind') == 'offset'])
 
-    def test_dynamic_8_and_20_opps_partial_nonpositive_targets(self):
+    def test_dynamic_8_and_20_opps_partial_negative_targets(self):
         for count in (8, 20):
             with self.subTest(count=count):
                 old = [-13] * count
@@ -136,9 +136,10 @@ class CciAcceptance(unittest.TestCase):
                 self.run_case(m)
                 expected = old.copy()
                 for index, value in changes.items():
-                    expected[index] = min(value, 0)
-                self.assertEqual(m.state['CCI'], {'offset': 0, 'margins': expected})
-                self.assertEqual(len([e for e in m.writes if e['kind'] == 'margin']), 3)
+                    if value < 0:
+                        expected[index] = value
+                self.assertEqual(m.state['CCI'], {'offset': m.initial['CCI']['offset'], 'margins': expected})
+                self.assertEqual(len([e for e in m.writes if e['kind'] == 'margin']), 1)
                 self.assert_untouched(m, ROLES)
 
     def test_bom_crlf_comments_spaces_canonical_numbers_no_final_newline(self):
@@ -150,8 +151,8 @@ class CciAcceptance(unittest.TestCase):
             '\tCCI_OPP_015 = 00042 # last'.encode())
         self.run_case(m)
         expected = MARGINS['CCI'].copy()
-        expected[0], expected[15] = -23, 0
-        self.assertEqual(m.state['CCI'], {'offset': 0, 'margins': expected})
+        expected[0] = -23
+        self.assertEqual(m.state['CCI'], {'offset': m.initial['CCI']['offset'], 'margins': expected})
         self.assert_untouched(m, ROLES)
 
     def test_empty_whitespace_and_comments_never_access_cci(self):
@@ -162,13 +163,13 @@ class CciAcceptance(unittest.TestCase):
                 m = self.mock(offsets=OFFSETS, margins=MARGINS)
                 self.targets(m)
                 (m.module / 'cpu.conf').write_text(profile(('B', 'L'), TARGET) + text)
-                m.missing.update(node('CCI', kind) for kind in ('offset', 'margin'))
+                m.missing.add(node('CCI', 'margin'))
                 self.run_case(m)
                 self.assert_untouched(m, ('CCI',))
                 self.assert_targets(m, ROLES)
                 self.assertIn('SKIPPED_EMPTY group=cci', m.log)
 
-    def test_shipped_cpu_enables_all16_zero_cci_targets(self):
+    def test_shipped_cpu_skips_all16_zero_cci_entries(self):
         data = (ROOT / 'module/cpu.conf').read_bytes()
         rows = data.decode('utf-8-sig').splitlines()
         active = []
@@ -183,12 +184,10 @@ class CciAcceptance(unittest.TestCase):
         self.targets(m)
         (m.module / 'cpu.conf').write_bytes(data)
         self.run_case(m)
-        for role in ('B', 'L', 'CCI'):
-            self.assertEqual(m.state[role], {'offset': 0, 'margins': [0] * 16})
+        self.assert_untouched(m, ('B', 'L', 'CCI'))
         self.assert_targets(m, ('GPU',))
-        self.assertEqual(len([e for e in m.writes if e['role'] == 'CCI'
-                              and e['kind'] == 'margin']), 16)
-        self.assertIn('APPLIED group=cci ', m.log)
+        self.assertIn('SKIPPED_EMPTY group=cpu', m.log)
+        self.assertIn('SKIPPED_EMPTY group=cci', m.log)
 
     def test_shared_cpu_config_errors_disable_cpu_cci_but_not_gpu(self):
         invalid = {
@@ -196,6 +195,9 @@ class CciAcceptance(unittest.TestCase):
             'symlink': 'SYMLINK',
             'duplicate': 'CCI_OPP_0=-1\nCCI_OPP_0=-2',
             'canonical_duplicate': 'CCI_OPP_00=-1\nCCI_OPP_0=-2',
+            'duplicate_skipped_first': 'CCI_OPP_00=0\nCCI_OPP_0=-2',
+            'duplicate_skipped_last': 'CCI_OPP_0=-2\nCCI_OPP_00=-000',
+            'duplicate_both_skipped': 'CCI_OPP_00=99\nCCI_OPP_0=0',
             'negative_index': 'CCI_OPP_-1=-2',
             'fraction_index': 'CCI_OPP_1.5=-2',
             'empty_index': 'CCI_OPP_=-2',
@@ -253,56 +255,48 @@ class CciAcceptance(unittest.TestCase):
                 self.assertIn('OPP_NOT_IN_DRIVER group=cci', m.log)
                 self.assertNotIn('INVALID_CCI_CONFIG', m.log)
 
-    def test_missing_snapshot_nodes_never_partially_write(self):
-        for kind in ('offset', 'margin'):
-            with self.subTest(kind=kind):
-                m = self.mock(offsets=OFFSETS, margins=MARGINS)
-                self.targets(m)
-                m.missing.add(node('CCI', kind))
-                self.run_case(m, False)
-                self.assert_original(m, ('CCI',))
-                self.assertFalse([e for e in m.writes if e['role'] == 'CCI'])
-                self.assert_targets(m, ROLES)
-                self.assertIn('SNAPSHOT_FAILED group=cci', m.log)
+    def test_missing_margin_interface_never_partially_writes(self):
+        m = self.mock(offsets=OFFSETS, margins=MARGINS)
+        self.targets(m)
+        m.missing.add(node('CCI', 'margin'))
+        self.run_case(m, False)
+        self.assert_original(m, ('CCI',))
+        self.assertFalse([e for e in m.writes if e['role'] == 'CCI'])
+        self.assert_targets(m, ROLES)
+        self.assertIn('INTERFACE_MISSING group=cci', m.log)
+        self.assertNotIn('SNAPSHOT_FAILED group=cci', m.log)
+        self.assertFalse([e for e in m.events if e.get('role') == 'CCI' and e['op'] == 'read'])
 
-    def test_corrupt_snapshot_is_consumed_and_never_writes(self):
-        for kind in ('offset', 'margin'):
-            with self.subTest(kind=kind):
-                m = self.mock(offsets=OFFSETS, margins=MARGINS, faults=[
-                    {'op': 'read', 'role': 'CCI', 'kind': kind, 'mode': 'corrupt'}])
+    def test_corrupt_margin_snapshot_is_consumed_and_never_writes(self):
+        m = self.mock(offsets=OFFSETS, margins=MARGINS, faults=[
+            {'op': 'read', 'role': 'CCI', 'kind': 'margin', 'mode': 'corrupt'}])
+        self.targets(m)
+        self.run_case(m, False)
+        self.assert_faults_consumed(m)
+        self.assert_original(m, ('CCI',))
+        self.assertFalse([e for e in m.writes if e['role'] == 'CCI'])
+        self.assert_targets(m, ROLES)
+        self.assertIn('SNAPSHOT_FAILED group=cci', m.log)
+
+    def test_margin_fail_silent_corrupt_restore_snapshot(self):
+        for mode in ('fail', 'silent', 'corrupt'):
+            with self.subTest(mode=mode):
+                fault = {'op': 'write', 'role': 'CCI', 'kind': 'margin', 'mode': mode, 'index': 7}
+                m = self.mock(offsets=OFFSETS, margins=MARGINS, faults=[fault])
                 self.targets(m)
                 self.run_case(m, False)
                 self.assert_faults_consumed(m)
                 self.assert_original(m, ('CCI',))
-                self.assertFalse([e for e in m.writes if e['role'] == 'CCI'])
                 self.assert_targets(m, ROLES)
-                self.assertIn('SNAPSHOT_FAILED group=cci', m.log)
+                self.assertFalse([e for e in m.events if e.get('kind') == 'offset'])
+                self.assertIn('ROLLED_BACK group=cci', m.log)
+                self.assertNotIn('ROLLBACK_INCOMPLETE', m.log)
 
-    def test_offset_and_margin_fail_silent_corrupt_restore_full_snapshot(self):
-        for kind in ('offset', 'margin'):
-            for mode in ('fail', 'silent', 'corrupt'):
-                with self.subTest(kind=kind, mode=mode):
-                    fault = {'op': 'write', 'role': 'CCI', 'kind': kind, 'mode': mode}
-                    if kind == 'margin':
-                        fault['index'] = 7
-                    m = self.mock(offsets=OFFSETS, margins=MARGINS, faults=[fault])
-                    self.targets(m)
-                    self.run_case(m, False)
-                    self.assert_faults_consumed(m)
-                    self.assert_original(m, ('CCI',))
-                    self.assert_targets(m, ROLES)
-                    self.assertIn('ROLLED_BACK group=cci', m.log)
-                    self.assertNotIn('ROLLBACK_INCOMPLETE', m.log)
-
-    def test_incomplete_cci_recovery_keeps_offset_zero_and_stops_gpu(self):
-        for kind, mode in (('margin', 'fail'), ('margin', 'silent'),
-                           ('offset', 'fail'), ('offset', 'silent'), ('offset', 'corrupt')):
-            with self.subTest(kind=kind, mode=mode):
-                restore = {'op': 'write', 'role': 'CCI', 'kind': kind, 'mode': mode}
-                if kind == 'margin':
-                    restore.update(index=15, value=f'setopp 15 {MARGINS["CCI"][15]}')
-                else:
-                    restore['value'] = str(OFFSETS['CCI'])
+    def test_incomplete_cci_margin_recovery_preserves_offset_and_stops_gpu(self):
+        for mode in ('fail', 'silent', 'corrupt'):
+            with self.subTest(mode=mode):
+                restore = {'op': 'write', 'role': 'CCI', 'kind': 'margin', 'mode': mode,
+                           'index': 15, 'value': f'setopp 15 {MARGINS["CCI"][15]}'}
                 m = self.mock(offsets=OFFSETS, margins=MARGINS, faults=[
                     {'op': 'write', 'role': 'CCI', 'kind': 'margin', 'index': 7, 'mode': 'fail'},
                     restore])
@@ -310,17 +304,16 @@ class CciAcceptance(unittest.TestCase):
                 self.run_case(m, False)
                 self.assert_faults_consumed(m)
                 self.assert_targets(m, ('B', 'L', 'GPU'))
-                self.assertEqual(m.state['CCI']['offset'], 0)
+                self.assertEqual(m.state['CCI']['offset'], m.initial['CCI']['offset'])
+                self.assertFalse([e for e in m.events if e.get('kind') == 'offset'])
                 self.assertIn('ROLLBACK_INCOMPLETE group=cci', m.log)
                 self.assertNotIn('APPLIED group=cci', m.log)
                 cci_writes = [e for e in m.writes if e.get('role') == 'CCI']
                 self.assertTrue(cci_writes)
+                self.assertTrue(all(e['kind'] == 'margin' for e in cci_writes))
                 last_cci_write = max(e['seq'] for e in cci_writes)
                 self.assertFalse([e for e in m.writes if e['seq'] > last_cci_write])
-                if kind == 'offset':
-                    self.assertEqual(m.state['CCI']['margins'], m.initial['CCI']['margins'])
-                else:
-                    self.assertNotEqual(m.state['CCI']['margins'], m.initial['CCI']['margins'])
+                self.assertNotEqual(m.state['CCI']['margins'], m.initial['CCI']['margins'])
 
     def test_incomplete_cpu_recovery_never_accesses_cci_or_gpu(self):
         m = self.mock(offsets=OFFSETS, margins=MARGINS, faults=[
@@ -381,18 +374,22 @@ class CciAcceptance(unittest.TestCase):
         self.run_case(m)
         self.assert_targets(m)
 
-    def test_all_roles_clamp_positive_targets_without_integer_overflow(self):
+    def test_all_roles_skip_zero_and_positive_targets_without_integer_overflow(self):
         values = ['1', '00042', '9223372036854775808', '18446744073709551615',
                   '9' * 12000, '0' * 512 + '5', '0', '0000', '-0', '-0000',
                   '-1', '-00023', '-' + '9' * 512, '-123456789', '-10', '-00101']
-        expected = [0] * 10 + [-1, -23, -int('9' * 512), -123456789, -10, -101]
+        negatives = [-1, -23, -int('9' * 512), -123456789, -10, -101]
         m = self.mock(offsets=OFFSETS, margins=MARGINS)
         m.write_profiles({role: values for role in ALL_ROLES})
         result = self.run_case(m)
         for role in ALL_ROLES:
-            self.assertEqual(m.state[role], {'offset': 0, 'margins': expected})
-        self.assertFalse(any(int(e['value'].split()[2]) > 0 for e in m.writes
-                             if e['kind'] == 'margin'))
+            expected = MARGINS[role][:10] + negatives
+            self.assertEqual(m.state[role], {'offset': m.initial[role]['offset'], 'margins': expected})
+            self.assertEqual([e['index'] for e in m.writes
+                              if e['role'] == role and e['kind'] == 'margin'],
+                             list(range(15, 9, -1)))
+        self.assertTrue(all(int(e['value'].split()[2]) < 0 for e in m.writes
+                            if e['kind'] == 'margin'))
         self.assertNotIn('Illegal number', result.stderr)
         self.assertNotIn('out of range', result.stderr)
 
@@ -414,7 +411,41 @@ class CciAcceptance(unittest.TestCase):
                     self.assert_targets(m, good)
                     self.assertIn(f'INVALID_{group.upper()}_CONFIG invalid integer:', m.log)
 
-    def test_positive_snapshot_margins_and_offsets_restore_without_clamping(self):
+    def test_rollback_restores_original_zero_margin_only_for_attempted_opps(self):
+        m = self.mock(offsets=OFFSETS, faults=[
+            {'op': 'write', 'role': 'CCI', 'kind': 'margin', 'index': 7, 'mode': 'corrupt'}])
+        self.cci_only(m, 'CCI_OPP_0=-9\nCCI_OPP_7=-7\nCCI_OPP_8=0\nCCI_OPP_15=-15\n')
+        self.run_case(m, False)
+        self.assert_faults_consumed(m)
+        self.assert_original(m, ('CCI',))
+        self.assertIn('ROLLED_BACK group=cci', m.log)
+        margins = [e['value'] for e in m.writes if e['kind'] == 'margin']
+        self.assertEqual(margins[:2], ['setopp 15 -15', 'setopp 7 -7'])
+        self.assertCountEqual(margins[2:], ['setopp 7 0', 'setopp 15 0'])
+
+    def test_rollback_never_overwrites_external_changes_to_skipped_or_pending_opps(self):
+        m = self.mock(offsets=OFFSETS, margins=MARGINS, faults=[
+            {'op': 'write', 'role': 'CCI', 'kind': 'margin', 'index': 7, 'mode': 'fail'}])
+        self.cci_only(m, 'CCI_OPP_0=-9\nCCI_OPP_7=-7\nCCI_OPP_8=0\nCCI_OPP_15=-15\n')
+        dispatch = m.dispatch
+
+        def concurrent_change(op, path, value):
+            result = dispatch(op, path, value)
+            if op == 'write' and value == 'setopp 7 -7':
+                m.state['CCI']['margins'][0] = -42
+                m.state['CCI']['margins'][8] = -43
+            return result
+
+        m.dispatch = concurrent_change
+        self.run_case(m, False)
+        self.assert_faults_consumed(m)
+        self.assertFalse([e for e in m.writes if e.get('index') in (0, 8)])
+        self.assertEqual(m.state['CCI']['margins'][0], -42)
+        self.assertEqual(m.state['CCI']['margins'][8], -43)
+        self.assertEqual(m.state['CCI']['margins'][15], MARGINS['CCI'][15])
+        self.assertIn('ROLLBACK_INCOMPLETE group=cci', m.log)
+
+    def test_positive_snapshot_margins_restore_without_offset_access_or_clamping(self):
         offsets = {role: int('9' * 512) + j for j, role in enumerate(ALL_ROLES)}
         margins = {role: [int('8' * 512) + j * 16 + i for i in range(16)]
                    for j, role in enumerate(ALL_ROLES)}
@@ -431,11 +462,10 @@ class CciAcceptance(unittest.TestCase):
                 self.assert_targets(m, good)
                 for restored in bad:
                     writes = [e for e in m.writes if e['role'] == restored and e.get('applied')]
-                    self.assertTrue(any(e['kind'] == 'offset' and e['value'] == str(offsets[restored])
-                                        for e in writes))
                     self.assertTrue(any(e['kind'] == 'margin' and
                                         e['value'] == f'setopp 15 {margins[restored][15]}'
                                         for e in writes))
+                self.assertFalse([e for e in m.events if e.get('kind') == 'offset'])
                 self.assertIn(f'ROLLED_BACK group={group}', m.log)
                 self.assertNotIn('ROLLBACK_INCOMPLETE', m.log)
 
