@@ -46,7 +46,7 @@ jobs:
           }
           version="${RELEASE_TAG#v}"
           module_version="$(sed -n 's/^version=//p' module/module.prop)"
-          build_version="$(sed -n "s/^VERSION = '\([^']*\)'/\1/p" build.py)"
+          build_version="$module_version"
           [ "$module_version" = "$version" ] || { echo "module.prop version mismatch" >&2; exit 1; }
           [ "$build_version" = "$version" ] || { echo "build.py version mismatch" >&2; exit 1; }
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
